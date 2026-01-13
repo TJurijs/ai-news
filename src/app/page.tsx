@@ -25,7 +25,7 @@ export default function Home() {
   const [deletingArticleId, setDeletingArticleId] = useState<string | null>(null);
   const [isDeletingAll, setIsDeletingAll] = useState(false);
   const [showCopySuccess, setShowCopySuccess] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('gemini-2.5-flash');
+  const [selectedModel, setSelectedModel] = useState('gemini-3-flash-preview');
 
   // Load articles from local storage on mount
   useEffect(() => {
@@ -256,7 +256,8 @@ export default function Home() {
                 onChange={(e) => setSelectedModel(e.target.value)}
                 className="text-xs bg-zinc-100 dark:bg-zinc-800 border-none rounded-md px-2 py-1 text-zinc-600 dark:text-zinc-400 focus:ring-0 cursor-pointer"
               >
-                <option value="gemini-2.5-flash">gemini-2.5-flash (Default)</option>
+                <option value="gemini-3-flash-preview">gemini-3-flash-preview (Default)</option>
+                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
                 <option value="gemini-2.5-pro">gemini-2.5-pro</option>
                 <option value="gemini-3-pro-preview">gemini-3-pro-preview</option>
               </select>

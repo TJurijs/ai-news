@@ -47,7 +47,7 @@ export async function POST(req: Request) {
     }
 
     const genAI = new GoogleGenerativeAI(apiKey);
-    const modelName = userModel || "gemini-2.5-flash";
+    const modelName = userModel || "gemini-3-flash-preview";
 
     const model = genAI.getGenerativeModel({
       model: modelName,
