@@ -1,88 +1,123 @@
 # AI Newsletter Generator
 
-An intelligent, AI-powered application designed to streamline the creation of corporate newsletters. This tool automates the process of curating, summarizing, and illustrating news articles, making it easy to produce high-quality, engaging content.
+A local tool for building corporate technology newsletters. Paste an article URL, get a
+headline and summary, pick an image, and open a prefilled Outlook draft.
 
-## Features 
+## Features
 
-*   **AI-Powered Summarization**: Automatically generates concise, informative summaries of news articles using Google's Gemini Pro model.
-*   **Smart Headline Generation**: Creates catchy, engaging headlines tailored to your audience.
-*   **Automated Image Generation**:
-    *   Suggests relevant image prompts based on article content.
-    *   Generates high-quality images using Google's Gemini 3 Pro Image Preview model.
-    *   Provides search queries for finding alternative images.
-*   **Content Extraction**: Seamlessly extracts content from URLs using Jina Reader, handling complex layouts and removing clutter.
-*   **Interactive Editor**:
-    *   Review and edit generated headlines and summaries.
-    *   Regenerate images with custom prompts.
-    *   Crop and adjust images to fit standard newsletter formats.
-*   **Outlook-Ready Export**: Formats the final newsletter for easy copy-pasting directly into Microsoft Outlook, ensuring consistent layout and design.
+- **Real-browser fetching** — pages load in a local headless Chromium, so JavaScript-rendered
+  articles work, cookie-consent walls are dismissed automatically, and there are no third-party
+  rate limits.
+- **Validated extraction** — the extracted text is checked against the headline and screened for
+  consent-page and paywall boilerplate. A bad fetch produces a clear error instead of a
+  confidently wrong summary.
+- **Clean article links** — newsletter click-tracker wrappers are unwrapped and `utm_*`-style
+  tracking parameters stripped, so the published link is the plain article URL. Functional
+  parameters such as NYT gift-link codes are preserved.
+- **AI summarisation** — headline, summary, and image search keywords via Google Gemini.
+- **Three image sources** — every image found on the article page (with real dimensions), a
+  keyword web search, and a reusable local library of saved images.
+- **Reusable image library** — save logos and stock shots once with keywords; they are suggested
+  automatically on future articles that mention the same companies or products.
+- **Cropping** — 16:9, 4:3, 1:1, or free, applied client-side.
+- **Outlook draft automation** — opens a draft on macOS with To, Cc, and subject prefilled from
+  your settings, and pastes the newsletter in. It never sends.
 
-## Tech Stack
+## Tech stack
 
-*   **Framework**: [Next.js 16](https://nextjs.org/) (App Router)
-*   **Language**: [TypeScript](https://www.typescriptlang.org/)
-*   **AI Models**:
-    *   Text: Google Gemini 2.5 Flash (via `google-generative-ai`)
-    *   Image: Google Gemini 3 Pro Image Preview (via REST API)
-*   **Styling**: [Tailwind CSS](https://tailwindcss.com/)
-*   **Icons**: [Lucide React](https://lucide.dev/)
-*   **Content Extraction**: [Jina Reader](https://jina.ai/reader)
+- **Framework**: Next.js 16 (App Router), React 19, TypeScript
+- **Styling**: Tailwind CSS 4
+- **Fetching**: Playwright (Chromium) + `@mozilla/readability` + jsdom
+- **AI**: Google Gemini (`gemini-3.6-flash` by default)
+- **Image search**: DuckDuckGo (no API key required)
 
 ## Quickstart
 
 ### Prerequisites
 
-*   Node.js 18+ installed.
-*   A Google Gemini API Key. You can get one from [Google AI Studio](https://aistudio.google.com/).
+- Node.js 18+
+- A Google Gemini API key from [Google AI Studio](https://aistudio.google.com/)
+- macOS with classic Microsoft Outlook, for the draft automation only
 
-### Installation
+### Install
 
-1.  **Clone the repository:**
+```bash
+npm install
+```
 
-    ```bash
-    git clone https://github.com/yourusername/ai-newsletter-generator.git
-    cd ai-newsletter-generator
-    ```
+Playwright needs a Chromium build. If you don't already have one cached:
 
-2.  **Install dependencies:**
+```bash
+npx playwright install chromium
+```
 
-    ```bash
-    npm install
-    ```
+Create `.env` in the project root:
 
-3.  **Set up environment variables:**
+```env
+GEMINI_API_KEY=your_api_key_here
+```
 
-    Create a `.env.local` file in the root directory and add your Gemini API key:
+Then start the dev server:
 
-    ```env
-    GEMINI_API_KEY=your_api_key_here
-    ```
+```bash
+npm run dev
+```
 
-4.  **Run the development server:**
-
-    ```bash
-    npm run dev
-    ```
-
-5.  **Open the application:**
-
-    Navigate to `http://localhost:3000` in your browser.
+Open http://localhost:3000.
 
 ## Usage
 
-1.  **Paste a URL**: Enter the URL of a news article you want to include in your newsletter.
-2.  **Generate**: Click "Generate" to let the AI extract content, summarize it, and create an image.
-3.  **Review & Edit**:
-    *   Edit the headline or summary if needed.
-    *   If you don't like the generated image, use the suggested search queries or type your own prompt to generate a new one.
-    *   Crop the image to the desired aspect ratio.
-4.  **Add to Newsletter**: Click "Add to Newsletter" to save the article to your current session.
-5.  **Export**: Once you've added all your articles, copy the formatted content and paste it into your Outlook newsletter draft.
+1. Paste an article URL and press **Generate**.
+2. Click the pencil to edit. In the right-hand panel pick an image from **From article**,
+   **Web search**, or **Library**, and crop it if needed.
+3. Hover any image and click the bookmark icon to save it to the library with keywords, so it is
+   offered automatically next time.
+4. Open **Settings** (gear icon) to set the recipients, subject template, model, and email width.
+5. Click **Open in Outlook**. A draft opens, prefilled and populated. Review it, then send it
+   yourself.
+
+**Copy** puts the same newsletter on your clipboard without touching Outlook.
+
+## macOS permissions
+
+The Outlook integration drives Outlook through AppleScript, which macOS gates behind privacy
+prompts.
+
+**Default setup needs one grant.** The first attempt shows a *"wants to control Microsoft
+Outlook"* dialog — click OK. That's enough to open a draft with the recipients, subject, and
+newsletter body all filled in. Manage it later under System Settings → Privacy & Security →
+Automation.
+
+**Only if you enable "insert the body with Cmd+V" in Settings** do you also need:
+
+- Automation for **System Events** (another *"wants to control"* dialog), and
+- **Accessibility**, granted to whichever app runs the dev server (Terminal, iTerm, VS Code),
+  under System Settings → Privacy & Security → Accessibility.
+
+Denied Accessibility shows up as `osascript is not allowed assistive access`. Note that Cmd+V
+pastes wherever the cursor happens to be, and a new Outlook message starts with focus in the To
+field — so the paste mode expects you to click into the body first. The clipboard always holds the
+newsletter, so pressing Cmd+V yourself works regardless of this setting.
+
+## Local data
+
+Everything user-specific lives in `data/`, which is gitignored:
+
+- `data/config.json` — recipients, subject template, model, email width
+- `data/library/index.json` — image library metadata and keywords
+- `data/library/files/` — the saved image bytes
+
+Articles in progress are held in browser localStorage. Cropped images are written to `data/`
+rather than inlined, so the storage quota isn't a problem.
+
+## Notes
+
+- Some publishers block automated access outright (Reuters returns 401 even to a real browser).
+  These produce an explicit error; use a different source.
+- Images are inlined as data URIs when exporting, because that is what lets Outlook's paste
+  handler convert them into proper inline attachments. Remote or base64 images written directly
+  into an HTML body do not render for recipients on Outlook for Windows.
 
 ## License
 
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
-
-## Author
-
-Jurijs Tolokoncevs
+MIT

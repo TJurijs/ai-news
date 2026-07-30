@@ -39,3 +39,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local app data (image library, config)
+/data
+
+# Claude Code machine-local settings (keep launch.json, ignore local overrides)
+.claude/settings.local.json
