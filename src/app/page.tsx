@@ -1,217 +1,265 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
-import { Sparkles, Loader2, Plus, Trash2, Copy } from 'lucide-react';
-import { ArticleEditor } from '@/components/ArticleEditor';
-import { ArticleCard } from '@/components/ArticleCard';
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Copy, Loader2, Mail, Plus, Settings, Sparkles, Trash2 } from "lucide-react";
+import { ArticleCard } from "@/components/ArticleCard";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { SettingsPanel } from "@/components/SettingsPanel";
+import { Toast, type ToastKind } from "@/components/Toast";
+import { ArticleEditor } from "@/components/editor/ArticleEditor";
+import { DEFAULT_CONFIG } from "@/lib/configDefaults";
+import { prepareArticlesForEmail } from "@/lib/email/prepare";
+import { renderNewsletterHtml, renderNewsletterText } from "@/lib/email/render";
+import { stripTracking, unwrapRedirect } from "@/lib/url";
+import type { Article, ImageCandidate, NewsletterConfig } from "@/types";
 
-interface Article {
-  id: string;
-  headline: string;
-  summary: string;
-  imageSuggestion: string;
-  imageUrl?: string;
-  sourceUrl?: string;
-  availableImages?: string[];
-  imageQueries?: string[];
+const STORAGE_KEY = "newsletter_articles";
+
+/** Newsletter links carry campaign tags; the published link shouldn't. */
+function cleanSourceUrl(url: string | undefined): string | undefined {
+  if (!url) return url;
+  return stripTracking(unwrapRedirect(url));
+}
+
+/**
+ * Brings older saves forward: availableImages used to be plain URL strings, and
+ * source links used to be stored exactly as pasted, tracking parameters included.
+ */
+function migrateArticle(raw: unknown): Article {
+  const article = raw as Article & { availableImages?: unknown };
+  const images = article.availableImages;
+  if (Array.isArray(images) && images.some((i) => typeof i === "string")) {
+    article.availableImages = (images as (string | ImageCandidate)[]).map((entry) =>
+      typeof entry === "string" ? { url: entry, origin: "article" as const } : entry,
+    );
+  }
+  article.sourceUrl = cleanSourceUrl(article.sourceUrl);
+  return article;
 }
 
 export default function Home() {
   const [articles, setArticles] = useState<Article[]>([]);
+  const [config, setConfig] = useState<NewsletterConfig>(DEFAULT_CONFIG);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [currentArticle, setCurrentArticle] = useState<Article | undefined>(undefined);
-  const [deletingArticleId, setDeletingArticleId] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [currentArticle, setCurrentArticle] = useState<Article | undefined>();
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isDeletingAll, setIsDeletingAll] = useState(false);
-  const [showCopySuccess, setShowCopySuccess] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('gemini-3-flash-preview');
+  const [toast, setToast] = useState<{ message: string; kind: ToastKind } | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Load articles from local storage on mount
-  useEffect(() => {
-    const saved = localStorage.getItem('newsletter_articles');
-    if (saved) {
-      try {
-        setArticles(JSON.parse(saved));
-      } catch (e) {
-        console.error("Failed to load articles", e);
-      }
-    }
+  const notify = useCallback((message: string, kind: ToastKind = "info") => {
+    setToast({ message, kind });
   }, []);
 
-  // Save articles to local storage whenever they change
   useEffect(() => {
-    localStorage.setItem('newsletter_articles', JSON.stringify(articles));
-  }, [articles]);
+    if (!toast) return;
+    const ms = toast.kind === "error" ? 9000 : 3500;
+    const timer = setTimeout(() => setToast(null), ms);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
-  const handleGenerate = async (url: string) => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const response = await fetch('/api/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, model: selectedModel }),
-      });
-
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || 'Failed to generate article');
+  useEffect(() => {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try {
+        setArticles((JSON.parse(saved) as unknown[]).map(migrateArticle));
+      } catch {
+        notify("Saved articles could not be read and were left untouched.", "error");
       }
+    }
+    setHydrated(true);
 
+    fetch("/api/config")
+      .then((r) => r.json())
+      .then(setConfig)
+      .catch(() => notify("Could not load settings; using defaults.", "error"));
+  }, [notify]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(articles));
+    } catch {
+      notify(
+        "Browser storage is full, so this change wasn't saved. Re-crop large images so they're stored on disk instead.",
+        "error",
+      );
+    }
+  }, [articles, hydrated, notify]);
+
+  const handleGenerate = async (input: string) => {
+    const url = input.trim();
+    if (!url) return;
+
+    setIsLoading(true);
+    try {
+      const response = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, model: config.model }),
+      });
       const data = await response.json();
-      const newArticle: Article = {
-        id: crypto.randomUUID(),
-        headline: data.headline,
-        summary: data.summary,
-        imageSuggestion: data.imageSuggestion,
-        imageUrl: data.imageUrl, // Now comes from API if found
-        sourceUrl: url,
-        availableImages: data.availableImages || [],
-        imageQueries: data.imageQueries || []
-      };
+      if (!response.ok) throw new Error(data.error || "Failed to generate article.");
 
-      setArticles(prev => [...prev, newArticle]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      setArticles((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          headline: data.headline,
+          summary: data.summary,
+          imageSuggestion: data.imageSuggestion,
+          imageUrl: data.availableImages?.[0]?.url,
+          sourceUrl: data.sourceUrl,
+          availableImages: data.availableImages ?? [],
+          imageQueries: data.imageQueries ?? [],
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      if (inputRef.current) inputRef.current.value = "";
+
+      const found = data.meta?.libraryMatches
+        ? ` ${data.meta.libraryMatches} library match${data.meta.libraryMatches === 1 ? "" : "es"}.`
+        : "";
+      notify(`Added. ${data.availableImages?.length ?? 0} images available.${found}`, "success");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "An error occurred.", "error");
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleSaveArticle = (article: Article) => {
-    if (currentArticle) {
-      setArticles(prev => prev.map(a => a.id === article.id ? article : a));
-    } else {
-      setArticles(prev => [...prev, article]);
-    }
+  const handleSaveArticle = (incoming: Article) => {
+    // Applies to hand-typed links too, not just fetched ones.
+    const article = { ...incoming, sourceUrl: cleanSourceUrl(incoming.sourceUrl) };
+    setArticles((prev) =>
+      prev.some((a) => a.id === article.id)
+        ? prev.map((a) => (a.id === article.id ? article : a))
+        : [...prev, article],
+    );
     setIsEditing(false);
     setCurrentArticle(undefined);
   };
 
-  const handleDeleteClick = (id: string) => {
-    setDeletingArticleId(id);
+  const moveArticle = (index: number, direction: "up" | "down") => {
+    const target = direction === "up" ? index - 1 : index + 1;
+    if (target < 0 || target >= articles.length) return;
+    const next = [...articles];
+    [next[index], next[target]] = [next[target], next[index]];
+    setArticles(next);
   };
 
-  const confirmDelete = () => {
-    if (deletingArticleId) {
-      setArticles(prev => prev.filter(a => a.id !== deletingArticleId));
-      setDeletingArticleId(null);
-    }
+  /**
+   * Builds the newsletter with every image inlined and downscaled, and puts it
+   * on the clipboard. Returns the HTML so it can also be handed to Outlook.
+   */
+  const writeNewsletterToClipboard = async () => {
+    const prepared = await prepareArticlesForEmail(articles, config.emailWidth);
+    const html = renderNewsletterHtml(prepared, { width: config.emailWidth });
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        "text/html": new Blob([html], { type: "text/html" }),
+        "text/plain": new Blob([renderNewsletterText(prepared)], { type: "text/plain" }),
+      }),
+    ]);
+    return html;
   };
 
-  const cancelDelete = () => {
-    setDeletingArticleId(null);
-  };
-
-  const confirmDeleteAll = () => {
-    setArticles([]);
-    setIsDeletingAll(false);
-  };
-
-  const moveArticle = (index: number, direction: 'up' | 'down') => {
-    const newArticles = [...articles];
-    if (direction === 'up' && index > 0) {
-      [newArticles[index], newArticles[index - 1]] = [newArticles[index - 1], newArticles[index]];
-    } else if (direction === 'down' && index < newArticles.length - 1) {
-      [newArticles[index], newArticles[index + 1]] = [newArticles[index + 1], newArticles[index]];
-    }
-    setArticles(newArticles);
-  };
-
-  const handleCopyToClipboard = async () => {
-    // Generate HTML for Outlook
-    // Generate HTML for Outlook using tables for better compatibility
-    const htmlContent = `
-<!DOCTYPE html>
-<html>
-<body style="margin: 0; padding: 0;">
-<table width="100%" border="0" cellpadding="0" cellspacing="0" style="font-family: Arial, sans-serif;">
-  <tr>
-    <td align="center">
-      <table width="600" border="0" cellpadding="0" cellspacing="0" style="width: 600px; max-width: 600px; text-align: left;">
-        ${articles.map(a => `
-        <tr>
-          <td style="padding-bottom: 30px;">
-            <h2 style="margin-top: 0; margin-bottom: 10px; font-size: 18px; line-height: 1.4;">
-              ${a.sourceUrl ? `<a href="${a.sourceUrl}" style="color: #2563eb; text-decoration: none;">${a.headline}</a>` : `<span style="color: #2563eb;">${a.headline}</span>`}
-            </h2>
-            ${a.imageUrl ? `
-            <table width="100%" border="0" cellpadding="0" cellspacing="0">
-              <tr>
-                <td style="padding-bottom: 15px;">
-                  <img src="${a.imageUrl}" alt="${a.headline}" width="600" style="width: 600px; max-width: 600px; height: auto; display: block; border-radius: 8px;" />
-                </td>
-              </tr>
-            </table>
-            ` : ''}
-            <p style="margin: 0; color: #374151; line-height: 1.6; font-size: 14px;">${a.summary}</p>
-            <table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-top: 20px;">
-              <tr>
-                <td style="border-top: 1px solid #e5e7eb;"></td>
-              </tr>
-            </table>
-          </td>
-        </tr>
-        `).join('')}
-      </table>
-    </td>
-  </tr>
-</table>
-</body>
-</html>
-    `;
-
-    const blob = new Blob([htmlContent], { type: 'text/html' });
-    const textBlob = new Blob([articles.map(a => `${a.headline}\n${a.summary}\n${a.sourceUrl}`).join('\n\n')], { type: 'text/plain' });
-
+  const handleCopy = async () => {
+    setBusyLabel("Preparing images…");
     try {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          'text/html': blob,
-          'text/plain': textBlob
-        })
-      ]);
-      setShowCopySuccess(true);
-      setTimeout(() => setShowCopySuccess(false), 3000);
-    } catch (err) {
-      console.error('Failed to copy: ', err);
-      alert('Failed to copy to clipboard. Please try again.');
+      await writeNewsletterToClipboard();
+      notify("Copied. Paste into Outlook with Cmd+V.", "success");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Failed to copy.", "error");
+    } finally {
+      setBusyLabel(null);
     }
   };
+
+  const handleOpenInOutlook = async () => {
+    setBusyLabel("Opening Outlook…");
+    try {
+      // Clipboard first, inside the click gesture. It stays useful even when the
+      // body is written directly, as a manual Cmd+V fallback.
+      const html = await writeNewsletterToClipboard();
+
+      const res = await fetch("/api/outlook/draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ articleCount: articles.length, html }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to open Outlook.");
+
+      const recipients = data.to?.length ? data.to.join(", ") : "no recipients set yet";
+      notify(
+        data.autoPasted
+          ? `Draft open for ${recipients} — review before sending.`
+          : `Draft open for ${recipients}, newsletter inserted. Review before sending.`,
+        "success",
+      );
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Failed to open Outlook.", "error");
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const disabled = articles.length === 0 || busyLabel !== null;
 
   return (
     <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 font-sans">
-      {/* Header */}
       <header className="bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 sticky top-0 z-10">
-        <div className="max-w-5xl mx-auto px-4 py-4 flex justify-between items-center">
+        <div className="max-w-5xl mx-auto px-4 py-4 flex justify-between items-center gap-2">
           <div className="flex items-center gap-2">
             <Sparkles className="text-blue-600" />
             <h1 className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-purple-600">
               Newsletter
             </h1>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap justify-end">
             <button
-              onClick={() => { setCurrentArticle(undefined); setIsEditing(true); }}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors text-sm font-medium"
+              onClick={() => {
+                setCurrentArticle(undefined);
+                setIsEditing(true);
+              }}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors text-sm font-medium"
             >
               <Plus size={16} />
-              Add Manual Article
+              Add manually
             </button>
             <button
-              onClick={handleCopyToClipboard}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors text-sm font-medium shadow-sm"
-              disabled={articles.length === 0}
+              onClick={handleCopy}
+              disabled={disabled}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors text-sm font-medium disabled:opacity-50"
             >
               <Copy size={16} />
-              Copy for Outlook
+              Copy
+            </button>
+            <button
+              onClick={handleOpenInOutlook}
+              disabled={disabled}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors text-sm font-medium shadow-sm disabled:opacity-50"
+            >
+              {busyLabel ? <Loader2 size={16} className="animate-spin" /> : <Mail size={16} />}
+              {busyLabel ?? "Open in Outlook"}
+            </button>
+            <button
+              onClick={() => setShowSettings(true)}
+              title="Settings"
+              className="p-2 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+            >
+              <Settings size={16} />
             </button>
             {articles.length > 0 && (
               <button
                 onClick={() => setIsDeletingAll(true)}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors text-sm font-medium"
-                title="Delete All Articles"
+                className="p-2 rounded-lg bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
+                title="Delete all articles"
               >
                 <Trash2 size={16} />
               </button>
@@ -221,56 +269,34 @@ export default function Home() {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-8">
-
-
-        {/* Input Section */}
         <div className="mb-12 max-w-2xl mx-auto">
-          <div className="bg-white dark:bg-zinc-900 rounded-xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-2 flex flex-col gap-2">
-            <div className="flex gap-2">
-              <input
-                type="url"
-                placeholder="Paste news article URL here..."
-                className="flex-1 px-4 py-3 rounded-lg bg-transparent focus:outline-none text-zinc-900 dark:text-zinc-100 placeholder-zinc-400"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    handleGenerate(e.currentTarget.value);
-                    e.currentTarget.value = '';
-                  }
-                }}
-              />
-              <button
-                disabled={isLoading}
-                onClick={(e) => {
-                  const input = e.currentTarget.previousElementSibling as HTMLInputElement;
-                  handleGenerate(input.value);
-                  input.value = '';
-                }}
-                className="px-6 py-2 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-medium hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center gap-2"
-              >
-                {isLoading ? <Loader2 className="animate-spin" size={18} /> : 'Generate'}
-              </button>
-            </div>
-            <div className="flex justify-end px-2">
-              <select
-                value={selectedModel}
-                onChange={(e) => setSelectedModel(e.target.value)}
-                className="text-xs bg-zinc-100 dark:bg-zinc-800 border-none rounded-md px-2 py-1 text-zinc-600 dark:text-zinc-400 focus:ring-0 cursor-pointer"
-              >
-                <option value="gemini-3-flash-preview">gemini-3-flash-preview (Default)</option>
-                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                <option value="gemini-3-pro-preview">gemini-3-pro-preview</option>
-              </select>
-            </div>
+          <div className="bg-white dark:bg-zinc-900 rounded-xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-2 flex gap-2">
+            <textarea
+              ref={inputRef}
+              rows={2}
+              placeholder="Paste a news article URL…"
+              className="flex-1 px-4 py-3 rounded-lg bg-transparent focus:outline-none placeholder-zinc-400 resize-y max-h-64"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleGenerate(e.currentTarget.value);
+                }
+              }}
+            />
+            <button
+              disabled={isLoading}
+              onClick={() => void handleGenerate(inputRef.current?.value ?? "")}
+              className="px-6 py-2 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-medium hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center gap-2 self-start"
+            >
+              {isLoading ? <Loader2 className="animate-spin" size={18} /> : "Generate"}
+            </button>
           </div>
-          {error && (
-            <div className="mt-4 p-4 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded-lg text-sm text-center">
-              {error}
-            </div>
-          )}
+          <p className="text-xs text-zinc-400 mt-2 text-center">
+            Fetched with a real browser, so consent walls and rate limits aren&apos;t a problem.
+            Using {config.model}.
+          </p>
         </div>
 
-        {/* Articles List */}
         <div className="space-y-6">
           {articles.length === 0 && !isLoading && (
             <div className="text-center py-20 text-zinc-400">
@@ -282,86 +308,66 @@ export default function Home() {
             <ArticleCard
               key={article.id}
               article={article}
-              onEdit={(a) => { setCurrentArticle(a); setIsEditing(true); }}
-              onDelete={handleDeleteClick}
-              onMoveUp={index > 0 ? () => moveArticle(index, 'up') : undefined}
-              onMoveDown={index < articles.length - 1 ? () => moveArticle(index, 'down') : undefined}
-              isFirst={index === 0}
-              isLast={index === articles.length - 1}
+              onEdit={(a) => {
+                setCurrentArticle(a);
+                setIsEditing(true);
+              }}
+              onDelete={setDeletingId}
+              onMoveUp={index > 0 ? () => moveArticle(index, "up") : undefined}
+              onMoveDown={index < articles.length - 1 ? () => moveArticle(index, "down") : undefined}
             />
           ))}
         </div>
       </main>
 
-      {/* Editor Modal */}
       {isEditing && (
         <ArticleEditor
           article={currentArticle}
           onSave={handleSaveArticle}
-          onCancel={() => { setIsEditing(false); setCurrentArticle(undefined); }}
+          onCancel={() => {
+            setIsEditing(false);
+            setCurrentArticle(undefined);
+          }}
+          onNotify={notify}
         />
       )}
 
-      {/* Deletion Confirmation Modal */}
-      {deletingArticleId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-zinc-900 rounded-xl shadow-2xl w-full max-w-md p-6 border border-zinc-200 dark:border-zinc-800">
-            <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-2">Delete Article?</h3>
-            <p className="text-zinc-600 dark:text-zinc-400 mb-6">
-              Are you sure you want to delete this article? This action cannot be undone.
-            </p>
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={cancelDelete}
-                className="px-4 py-2 rounded-lg text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={confirmDelete}
-                className="px-4 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors font-medium"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
+      {showSettings && (
+        <SettingsPanel
+          config={config}
+          onSaved={setConfig}
+          onClose={() => setShowSettings(false)}
+          onNotify={notify}
+        />
       )}
 
-      {/* Delete All Confirmation Modal */}
+      {deletingId && (
+        <ConfirmDialog
+          title="Delete article?"
+          message="Are you sure you want to delete this article? This action cannot be undone."
+          onConfirm={() => {
+            setArticles((prev) => prev.filter((a) => a.id !== deletingId));
+            setDeletingId(null);
+          }}
+          onCancel={() => setDeletingId(null)}
+        />
+      )}
+
       {isDeletingAll && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-zinc-900 rounded-xl shadow-2xl w-full max-w-md p-6 border border-zinc-200 dark:border-zinc-800">
-            <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-2">Delete All Articles?</h3>
-            <p className="text-zinc-600 dark:text-zinc-400 mb-6">
-              Are you sure you want to delete ALL articles? This action cannot be undone.
-            </p>
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => setIsDeletingAll(false)}
-                className="px-4 py-2 rounded-lg text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={confirmDeleteAll}
-                className="px-4 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors font-medium"
-              >
-                Delete All
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title="Delete all articles?"
+          message="Are you sure you want to delete ALL articles? This action cannot be undone."
+          confirmLabel="Delete all"
+          onConfirm={() => {
+            setArticles([]);
+            setIsDeletingAll(false);
+          }}
+          onCancel={() => setIsDeletingAll(false)}
+        />
       )}
 
-      {/* Copy Success Overlay */}
-      {showCopySuccess && (
-        <div className="fixed bottom-8 left-1/2 transform -translate-x-1/2 z-50">
-          <div className="bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 px-6 py-3 rounded-full shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-bottom-4 duration-200">
-            <Sparkles size={18} className="text-yellow-400" />
-            <span className="font-medium">Copied for Outlook!</span>
-          </div>
-        </div>
+      {toast && (
+        <Toast message={toast.message} kind={toast.kind} onDismiss={() => setToast(null)} />
       )}
     </div>
   );

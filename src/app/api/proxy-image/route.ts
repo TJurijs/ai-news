@@ -1,31 +1,25 @@
-import { NextResponse } from 'next/server';
+import { NextResponse } from "next/server";
+import { fetchImage, ImageFetchError } from "@/lib/safeImage";
+
+export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-    const { searchParams } = new URL(request.url);
-    const url = searchParams.get('url');
+  const url = new URL(request.url).searchParams.get("url");
+  if (!url) {
+    return new NextResponse("URL is required", { status: 400 });
+  }
 
-    if (!url) {
-        return new NextResponse('URL is required', { status: 400 });
-    }
-
-    try {
-        const response = await fetch(url);
-        if (!response.ok) {
-            return new NextResponse(`Failed to fetch image: ${response.statusText}`, { status: response.status });
-        }
-
-        const contentType = response.headers.get('content-type') || 'image/jpeg';
-        const buffer = await response.arrayBuffer();
-
-        return new NextResponse(buffer, {
-            headers: {
-                'Content-Type': contentType,
-                'Cache-Control': 'public, max-age=3600',
-                'Access-Control-Allow-Origin': '*',
-            },
-        });
-    } catch (error) {
-        console.error('Proxy error:', error);
-        return new NextResponse('Failed to fetch image', { status: 500 });
-    }
+  try {
+    const { data, mime } = await fetchImage(url);
+    return new NextResponse(new Uint8Array(data), {
+      headers: {
+        "Content-Type": mime,
+        "Cache-Control": "public, max-age=3600",
+      },
+    });
+  } catch (error) {
+    const status = error instanceof ImageFetchError ? error.status : 502;
+    const message = error instanceof Error ? error.message : "Failed to fetch image";
+    return new NextResponse(message, { status });
+  }
 }
