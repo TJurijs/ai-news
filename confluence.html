@@ -1,0 +1,528 @@
+<div class="saf"><style>
+.saf{max-width:1180px;margin:0 auto;--bg:#F2F4F5;--surface:#FFFFFF;--surface2:#E9ECEE;--ink:#14191D;--ink2:#3D4A54;--ink3:#6B7A85;--rule:#D2D8DC;--rule2:#B4BEC5;--own:#1F5FA0;--ownbg:#E9F0F8;--ownln:#7FA8CE;--adopt:#3F7A47;--adoptbg:#E9F2EA;--adoptln:#8CB394;--mono:ui-monospace,"SF Mono",SFMono-Regular,"Cascadia Mono",Menlo,Consolas,monospace;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.saf *{box-sizing:border-box}
+.saf .sheet{max-width:1240px;width:100%;margin:0 auto;padding:44px 48px 48px;background:var(--bg)}
+.saf .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:var(--ink3);margin:0}
+.saf h1{font-family:var(--mono);font-size:30px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;margin:10px 0 0;line-height:1.15}
+.saf .purpose{font-size:21px;line-height:1.45;color:var(--ink);max-width:44ch;margin:20px 0 0;font-weight:400}
+.saf .vision{font-size:14.5px;line-height:1.6;color:var(--ink2);max-width:62ch;margin:14px 0 0}
+.saf .vision strong{font-weight:500;color:var(--ink)}
+.saf header{border-bottom:1px solid var(--rule2);padding-bottom:32px;display:grid;grid-template-columns:1.15fr .85fr;gap:44px;align-items:end}
+.saf .pill{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;padding:5px 9px;border:1px solid var(--ownln);background:var(--ownbg);color:var(--own)}
+.saf .pill.g{border-color:var(--adoptln);background:var(--adoptbg);color:var(--adopt)}
+.saf .pills{display:flex;flex-wrap:wrap;gap:7px;margin-top:16px}
+.saf h2{font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.13em;text-transform:uppercase;margin:0;color:var(--ink2)}
+.saf section{margin-top:34px}
+.saf .sub{font-size:12.5px;color:var(--ink3);margin:4px 0 0}
+.saf /* ---------------------------------------------------------------- org chart
+   Four bands — governance,.saf platform,.saf leadership,.saf operational — sharing one
+   label column. Every band is the SAME four-column grid,.saf so the four pillars
+   line up vertically and the connectors between bands land on the box centres.
+   Connectors are CSS borders on empty rows: nothing to redraw,.saf no SVG. */
+.chart{margin-top:18px;--gap:16px;--labw:104px}
+.saf .band{display:grid;grid-template-columns:var(--labw) 1fr;gap:0 20px;align-items:start}
+.saf .lbl{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink3);text-align:right;line-height:1.5;padding-top:16px}
+.saf .cols{display:grid;grid-template-columns:repeat(4,1fr);gap:0 var(--gap)}
+.saf /* pillars stretch to a common height; competency stacks must not — a pillar with
+   one competency would otherwise get one enormous chip */
+.cols.ops{align-items:start}
+.saf /* one vertical line down from the centre of the governance group */
+.drop{height:20px;position:relative}
+.saf .drop::before{content:'';position:absolute;left:50%;top:0;bottom:0;border-left:1px solid var(--rule2)}
+.saf /* the bus: a horizontal line across the four pillar centres,.saf plus a stub down
+   into each pillar. Each cell draws its own segment to the NEXT cell centre,.saf which is exactly one cell width plus one gap away. */
+.bus{display:grid;grid-template-columns:repeat(4,1fr);gap:0 var(--gap);height:20px}
+.saf .bus i{position:relative;display:block}
+.saf .bus i::after{content:'';position:absolute;left:50%;top:0;bottom:0;border-left:1px solid var(--rule2)}
+.saf .bus i:not(:last-child)::before{content:'';position:absolute;left:50%;top:0;width:calc(100% + var(--gap));border-top:1px solid var(--rule2)}
+.saf .bus.plain i::before{display:none}
+.saf /* A seat is OPEN until data fills it,.saf so open is the default state and .filled is
+   the exception — the markup never says who holds a seat. See the loader. */
+.node{background:var(--ownbg);border:1px dashed var(--ownln);padding:11px 13px;display:flex;gap:11px;align-items:center;min-height:62px}
+.saf .node.filled{background:var(--surface);border:1px solid var(--rule2)}
+.saf .seat{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--own);line-height:1.3}
+.saf .filled .seat{color:var(--ink)}
+.saf .nm{font-size:11.5px;color:var(--ink2);line-height:1.35;margin-top:4px}
+.saf .hint{font-size:11.5px;color:var(--ink3);line-height:1.35;margin-top:4px}
+.saf /* portraits. Empty ones are a silhouette drawn in CSS — no placeholder image to
+   ship,.saf and it sits BEHIND the photo,.saf so a loaded photo simply covers it. */
+/* one portrait size everywhere — a chip holding several people wraps them rather
+   than shrinking them or overflowing */
+.pics{display:flex;gap:4px;flex:none;align-items:center;flex-wrap:wrap}
+.saf .pic{position:relative;width:36px;height:36px;flex:none;border:1px dashed var(--ownln);background:var(--surface);overflow:hidden}
+.saf .pic::before,.saf .pic::after{content:'';position:absolute;left:50%;transform:translateX(-50%);background:var(--ownln);opacity:.45}
+.saf .pic::before{top:20%;width:30%;height:30%;border-radius:50%}
+.saf .pic::after{top:58%;width:58%;height:46%;border-radius:46% 46% 0 0}
+.saf .pic img{position:relative;z-index:1;width:100%;height:100%;object-fit:cover;display:block}
+.saf .filled .pic{border:1px solid var(--rule2);background:var(--surface2)}
+.saf .gov{display:flex;justify-content:center;gap:var(--gap)}
+.saf .gov .node{flex:0 1 250px}
+.saf /* a band holding one seat — centred,.saf so both drops and the bus share one centre line */
+.solo{display:flex;justify-content:center}
+.saf .solo .node{flex:0 1 340px}
+.saf .pillar{border-width:1px 1px 3px}
+.saf .pillar.filled{border-color:var(--ink3)}
+.saf .pillar .seat{font-size:12.5px;letter-spacing:.11em}
+.saf /* operational layer — hairline grid,.saf two chips per pillar */
+/* Fixed at two columns,.saf not auto-fit: the hairlines are the 1px grid gap showing
+   the background through,.saf so a half-empty last row would show as a grey block.
+   Two columns makes that predictable — see the :last-child rule below. */
+.stack{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule2)}
+.saf .chip{background:var(--ownbg);padding:9px 10px 10px;min-height:58px}
+.saf .chip.filled{background:var(--surface)}
+.saf /* an odd count leaves the last row half empty,.saf showing the grid's own rule colour
+   as a grey hole — let that chip run the full width instead */
+.stack .chip:last-child:nth-child(odd){grid-column:1/-1}
+.saf .chip .seat{font-size:10.5px}
+.saf .chip .hint,.saf .chip .nm{font-size:10.5px;margin-top:3px}
+.saf .chip .who{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+.saf .chip .who .nm{margin-top:0}
+.saf /* the seat-key index — built from the chart itself by the loader,.saf so it lists
+   every box that exists and can never drift from it */
+.keys{margin-top:24px;border-top:1px solid var(--rule);padding-top:14px}
+.saf .keys summary{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink3);cursor:pointer}
+.saf .keys .note{font-size:11.5px;line-height:1.55;color:var(--ink3);margin:12px 0 0;max-width:78ch}
+.saf .keys .note code{font-family:var(--mono);font-size:10.5px;color:var(--own);background:var(--ownbg);border:1px solid var(--ownln);padding:1px 4px}
+.saf .keytbl{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:0 26px;margin-top:14px}
+.saf .keyrow{display:flex;gap:8px;align-items:baseline;padding:3px 0;border-bottom:1px dotted var(--rule)}
+.saf .keyrow code{font-family:var(--mono);font-size:10.5px;color:var(--own);flex:none}
+.saf .keyrow .kt{font-size:11px;color:var(--ink2);flex:1}
+.saf .keyrow .kw{font-size:11px;color:var(--ink);text-align:right}
+.saf .keyrow.isopen .kw{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)}
+.saf .legend{display:flex;flex-wrap:wrap;gap:18px;margin:14px 0 0;font-family:var(--mono);font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink3)}
+.saf .legend span{display:inline-flex;align-items:center;gap:7px}
+.saf .legend em{width:14px;height:14px;display:block;border:1px dashed var(--ownln);background:var(--ownbg)}
+.saf .legend em.f{border:1px solid var(--rule2);background:var(--surface)}
+.saf .legend em.p{border:1px solid var(--ink3);border-bottom-width:3px;background:var(--surface)}
+.saf footer{margin-top:34px;border-top:1px solid var(--rule2);padding-top:16px;font-family:var(--mono);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink3);display:flex;justify-content:space-between;gap:20px}
+.saf .dia{margin-top:26px;padding:20px 18px 14px;background:var(--surface);border:1px solid var(--rule2);text-align:center}
+.saf .dia svg{width:100%;max-width:660px;height:auto;display:inline-block}
+.saf .dia .dt{font-family:var(--mono);font-size:13px;font-weight:600;letter-spacing:.03em;fill:var(--ink)}
+.saf .dia .ds{font-family:var(--mono);font-size:11px;fill:var(--ink3)}
+.saf .dia .dp{font-family:var(--mono);font-size:11.5px;font-weight:500;fill:var(--ink2)}
+.saf .dia .dl{font-family:var(--mono);font-size:10.5px;letter-spacing:.03em;fill:var(--adopt)}
+.saf .dia .dcap{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink3);margin-top:12px}
+.saf /* narrow / mobile — the chart stops being a chart and becomes stacked bands */
+@media (max-width:1000px){.sheet{padding:28px 20px 32px}
+  header{grid-template-columns:1fr;gap:24px}
+  .drop,.bus{display:none}
+  .band{grid-template-columns:1fr;gap:8px}
+  .lbl{text-align:left;padding-top:0}
+  .cols{grid-template-columns:1fr;gap:10px}
+  .gov{flex-wrap:wrap;gap:10px}
+  .gov .node,.solo .node{flex:1 1 100%}   /* shrink-to-fit would squeeze three seats into 375px */
+  .band+.band{margin-top:18px}}
+@media print{.saf{background:#fff}.saf .sheet{width:auto;padding:0}}
+</style>
+<script>
+window.SAF_PEOPLE = {};
+</script>
+<div class="sheet">
+
+  <header>
+    <div>
+      <p class="eyebrow">EPAM · SAP practice</p>
+      <h1>SAP AI Factory</h1>
+      <p class="purpose">Deliver SAP projects faster and at lower cost, without lowering the quality bar.</p>
+    </div>
+    <div>
+      <p class="vision">An agentic factory for SAP delivery: reusable <strong>skills, agents and gates</strong> that carry the work across every SAP Activate phase — <strong>consulting as much as code</strong> — with evidence at each gate rather than assurances.</p>
+      <p class="vision">Built to compound. Every engagement leaves behind knowledge and components that make the next one cheaper.</p>
+      <div class="pills">
+        <span class="pill">Activate-shaped</span>
+        <span class="pill">Evidence at every gate</span>
+        <span class="pill g">Clean core by default</span>
+        <span class="pill g">Ready for Autonomous Enterprise</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="dia">
+   <svg viewBox="0 0 680 250" role="img" xmlns="http://www.w3.org/2000/svg">
+    <title>How the SAP AI Factory works</title>
+    <desc>One factory, built centrally, is installed into every project. Projects run across all six SAP Activate phases. What each project learns flows back into the factory, so the next one starts further ahead.</desc>
+    <defs><marker id="dia-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+    <rect x="170" y="42" width="340" height="64" rx="3" fill="#E9F0F8" stroke="#1F5FA0"/>
+    <text class="dt" x="340" y="68" text-anchor="middle">One factory, built once</text>
+    <text class="ds" x="340" y="88" text-anchor="middle">skills &#183; agents &#183; gates &#183; knowledge</text>
+    <line x1="340" y1="106" x2="340" y2="142" stroke="#6B7A85" stroke-width="1.2" marker-end="url(#dia-a)"/>
+    <text class="ds" x="352" y="128" text-anchor="start">installed into every project</text>
+    <rect x="88" y="146" width="80" height="50" rx="3" fill="#E9ECEE" stroke="#B4BEC5"/>
+    <rect x="173" y="146" width="80" height="50" rx="3" fill="#E9ECEE" stroke="#B4BEC5"/>
+    <rect x="258" y="146" width="80" height="50" rx="3" fill="#E9ECEE" stroke="#B4BEC5"/>
+    <rect x="343" y="146" width="80" height="50" rx="3" fill="#E9ECEE" stroke="#B4BEC5"/>
+    <rect x="428" y="146" width="80" height="50" rx="3" fill="#E9ECEE" stroke="#B4BEC5"/>
+    <rect x="513" y="146" width="80" height="50" rx="3" fill="#E9ECEE" stroke="#B4BEC5"/>
+    <text class="dp" x="128" y="176" text-anchor="middle">Discover</text>
+    <text class="dp" x="213" y="176" text-anchor="middle">Prepare</text>
+    <text class="dp" x="298" y="176" text-anchor="middle">Explore</text>
+    <text class="dp" x="383" y="176" text-anchor="middle">Realize</text>
+    <text class="dp" x="468" y="176" text-anchor="middle">Deploy</text>
+    <text class="dp" x="553" y="176" text-anchor="middle">Run</text>
+    <path d="M120 196 L120 216 L56 216 L56 74 L164 74" fill="none" stroke="#3F7A47" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#dia-a)"/>
+    <text class="dl" x="132" y="234" text-anchor="start">what each project learns flows back &#8212; so the next one starts ahead</text>
+   </svg>
+   <div class="dcap">Every SAP Activate phase &#183; consulting as much as code</div>
+  </div>
+
+  <section>
+    <h2>Structure</h2>
+    <p class="sub">Governance sets the bar, the platform runs the factory, four pillars own the work and competencies do it. Every seat below is a named slot — a portrait appears once someone is assigned to it.</p>
+
+    <!-- ------------------------------------------------------------------
+         NO NAMES IN THIS MARKUP, BY DESIGN.
+
+         Each box carries a data-seat key. People are assigned in data and
+         rendered by the loader at the end of the page, so adding someone never
+         means editing the chart:
+
+           people.json                  the copy in git
+           a photo's attachment comment  live, on the Confluence page itself
+
+         `python3 build.py --seats` lists every key below.
+         ------------------------------------------------------------------ -->
+    <div class="chart">
+
+      <!-- ---------------------------------------------------- governance -->
+      <div class="band">
+        <div class="lbl">Governance<br>layer</div>
+        <div class="gov">
+          <div class="node" data-seat="gov-ai">
+            <div class="txt">
+              <div class="seat">Head of AI</div>
+              <div class="hint">Agents, skills, the evidence bar</div>
+            </div>
+          </div>
+          <div class="node" data-seat="gov-delivery">
+            <div class="txt">
+              <div class="seat">Head of Delivery</div>
+              <div class="hint">Commitments, gates, throughput</div>
+            </div>
+          </div>
+          <div class="node" data-seat="gov-architecture">
+            <div class="txt">
+              <div class="seat">Head of Architecture</div>
+              <div class="hint">Clean core, target state</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="band"><div></div><div class="drop"></div></div>
+
+      <!-- ------------------------------------------------------ platform -->
+      <div class="band">
+        <div class="lbl">Platform<br>layer</div>
+        <div class="solo">
+          <div class="node" data-seat="plat-factory-operations">
+            <div class="txt">
+              <div class="seat">Factory Operations</div>
+              <div class="hint">Runs the factory — environments, agents, pipelines</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="band"><div></div><div class="drop"></div></div>
+      <div class="band"><div></div><div class="bus"><i></i><i></i><i></i><i></i></div></div>
+
+      <!-- ---------------------------------------------------- leadership -->
+      <div class="band">
+        <div class="lbl">Leadership<br>layer</div>
+        <div class="cols">
+          <div class="node pillar" data-seat="lead-technology">
+            <div class="txt">
+              <div class="seat">Technology</div>
+              <div class="hint">Platform, code, extensions</div>
+            </div>
+          </div>
+          <div class="node pillar" data-seat="lead-data">
+            <div class="txt">
+              <div class="seat">Data</div>
+              <div class="hint">Models, warehousing, analytics</div>
+            </div>
+          </div>
+          <div class="node pillar" data-seat="lead-consulting">
+            <div class="txt">
+              <div class="seat">Consulting</div>
+              <div class="hint">Process and module expertise</div>
+            </div>
+          </div>
+          <div class="node pillar" data-seat="lead-dmo">
+            <div class="txt">
+              <div class="seat">DMO</div>
+              <div class="hint">Plan, evidence, reporting</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="band"><div></div><div class="bus plain"><i></i><i></i><i></i><i></i></div></div>
+
+      <!-- ---------------------------------------------------- operational -->
+      <div class="band">
+        <div class="lbl">Operational<br>layer</div>
+        <div class="cols ops">
+
+          <div class="stack">
+            <div class="chip" data-seat="tech-architecture"><div class="seat">Architecture</div><div class="hint">Target state, clean core</div></div>
+            <div class="chip" data-seat="tech-integrations"><div class="seat">Integrations</div><div class="hint">Events, APIs, middleware</div></div>
+            <div class="chip" data-seat="tech-basis"><div class="seat">BASIS</div><div class="hint">Upgrades, transports, sizing</div></div>
+            <div class="chip" data-seat="tech-security"><div class="seat">Security</div><div class="hint">Roles, authorisations</div></div>
+            <div class="chip" data-seat="tech-uiux"><div class="seat">UI/UX</div><div class="hint">Fiori Elements, UI5</div></div>
+            <div class="chip" data-seat="tech-btp-cap"><div class="seat">BTP / CAP</div><div class="hint">Side-by-side extensions</div></div>
+            <div class="chip" data-seat="tech-abap"><div class="seat">ABAP</div><div class="hint">Custom code, RAP</div></div>
+            <div class="chip" data-seat="tech-java"><div class="seat">Java</div><div class="hint">Services, components</div></div>
+          </div>
+
+          <div class="stack">
+            <div class="chip" data-seat="data-hana"><div class="seat">HANA</div><div class="hint">Models, CDS, tuning</div></div>
+            <div class="chip" data-seat="data-bw"><div class="seat">BW</div><div class="hint">Warehousing, extractors</div></div>
+            <div class="chip" data-seat="data-sac"><div class="seat">SAC</div><div class="hint">Planning and analytics</div></div>
+          </div>
+
+          <div class="stack">
+            <div class="chip" data-seat="cons-crm"><div class="seat">CRM</div><div class="hint">Sales, service, CX</div></div>
+            <div class="chip" data-seat="cons-fi"><div class="seat">FI</div><div class="hint">FI/CO, close, reporting</div></div>
+            <div class="chip" data-seat="cons-logistics"><div class="seat">Logistics</div><div class="hint">MM, SD, PP, EWM</div></div>
+            <div class="chip" data-seat="cons-hcm"><div class="seat">HCM</div><div class="hint">SuccessFactors, payroll</div></div>
+            <div class="chip" data-seat="cons-mdg"><div class="seat">MDG</div><div class="hint">Master data governance</div></div>
+          </div>
+
+          <div class="stack">
+            <div class="chip" data-seat="dmo-delivery-management"><div class="seat">Delivery Management</div><div class="hint">Plan, gates, reporting</div></div>
+            <div class="chip" data-seat="dmo-testing"><div class="seat">Testing</div><div class="hint">Evidence at every gate</div></div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+    <div class="legend">
+      <span><em class="p"></em>Pillar</span>
+      <span><em class="f"></em>Assigned</span>
+      <span><em></em>Open seat — talk to the team</span>
+    </div>
+
+    <details class="keys">
+      <summary>Seat keys — the index for assigning people</summary>
+      <p class="note">Attach a headshot to this page and set the attachment's comment to
+        <code>seat key | Name | optional note</code> — that person appears in that seat, with no
+        change to this page. Give several photos the <strong>same key</strong> and all of those
+        people appear in that one seat. A note replaces the seat's default one-liner.</p>
+      <div class="keytbl"></div>
+    </details>
+  </section>
+
+  <footer>
+    <span>EPAM · SAP AI Factory</span>
+    <span>Inspired by AI/Run Hyperfactory · Built for SAP Activate</span>
+  </footer>
+
+</div>
+
+<script>
+/* ------------------------------------------------------------------
+   WHO SITS IN WHICH SEAT
+
+   Never in the markup. Two sources, applied in this order, so the later one
+   wins and neither needs the chart to be touched:
+
+     1. people.json   — the copy in git, keyed by data-seat
+     2. attachment comments — on the Confluence page holding this macro.
+        Attach a headshot and give it the comment
+
+            tech-abap | Prashanth Selvam | ABAP Development
+            <seat key> | <name>          | <optional note, replaces the hint>
+
+        and that person appears in that seat. No re-paste, no rebuild. Attach
+        two photos with the same key and both appear in the seat.
+
+   A seat nobody is assigned to keeps its empty portrait, so the chart is
+   complete whether or not any of this resolves.
+   ------------------------------------------------------------------ */
+(function(){
+  var ROOT = document.querySelector('.saf') || document;
+  var seats = {};
+
+  function meta(n){ var m = document.querySelector('meta[name=' + n + ']'); return m ? m.content : ''; }
+  var PID = meta('ajs-page-id'), CTX = meta('ajs-context-path');
+
+  /* a bare filename means an attachment on this page; on file:// it means photos/ */
+  function photoUrl(f){
+    if (/^https?:|^\//.test(f)) return f;
+    return PID ? CTX + '/download/attachments/' + PID + '/' + encodeURIComponent(f) : 'photos/' + f;
+  }
+
+  function pic(url){
+    var el = document.createElement('span');
+    el.className = 'pic';
+    if (url) {
+      var img = document.createElement('img');
+      img.alt = '';
+      img.onerror = function(){ this.parentNode.removeChild(this); };  /* silhouette shows through */
+      img.src = url;
+      el.appendChild(img);
+    }
+    return el;
+  }
+
+  /* the portrait strip, created on first use — chips carry it on its own line,
+     the bigger nodes carry it to the left of the text */
+  function strip(el){
+    var box = el.querySelector('.pics');
+    if (box) return box;
+    box = document.createElement('span');
+    box.className = 'pics';
+    if (el.classList.contains('chip')) {
+      var who = document.createElement('div');
+      who.className = 'who';
+      who.appendChild(box);
+      el.insertBefore(who, el.querySelector('.hint'));
+    } else {
+      el.insertBefore(box, el.firstChild);
+    }
+    return box;
+  }
+
+  function fill(key, list){
+    var el = seats[key];
+    if (!el) return;
+    if (!(list instanceof Array)) list = [list];
+    list = list.filter(function(p){ return p && (p.name || p.photo); });
+
+    var box = strip(el);
+    box.innerHTML = '';
+    if (!list.length) { box.appendChild(pic()); el.classList.remove('filled'); return; }
+    el.classList.add('filled');
+
+    var names = [];
+    list.forEach(function(p){
+      box.appendChild(pic(p.photo ? photoUrl(p.photo) : ''));
+      if (p.name) names.push(p.name);
+    });
+
+    var nm = el.querySelector('.nm');
+    if (!nm) {
+      nm = document.createElement('div');
+      nm.className = 'nm';
+      if (el.classList.contains('chip')) box.parentNode.appendChild(nm);
+      else el.querySelector('.txt').insertBefore(nm, el.querySelector('.txt .hint'));
+    }
+    nm.textContent = names.join(' · ');
+
+    /* a note given with the person replaces the seat's default one-liner */
+    var note = list.map(function(p){ return p.note; }).filter(Boolean).join(' · ');
+    var hint = el.querySelector('.hint');
+    if (!hint) return;
+    if (!hint.getAttribute('data-default')) hint.setAttribute('data-default', hint.textContent);
+    hint.textContent = note || hint.getAttribute('data-default');
+  }
+
+  function apply(map){
+    if (!map) return;
+    Object.keys(map).forEach(function(k){ if (k.charAt(0) !== '_') fill(k, map[k]); });
+  }
+
+  /* the key index, listing every seat in the order it appears in the chart along
+     with whoever currently holds it. Rebuilt after each source is applied. */
+  var index = ROOT.querySelector('.keytbl');
+  function renderIndex(){
+    if (!index) return;
+    index.innerHTML = '';
+    Object.keys(seats).forEach(function(k){
+      var el = seats[k];
+      var title = el.querySelector('.seat'), nm = el.querySelector('.nm');
+      /* .filled is the truth, not the name: a comment may carry a photo and no name */
+      var taken = el.classList.contains('filled');
+      var who = (nm && nm.textContent) || (taken ? 'assigned' : '');
+      var row = document.createElement('div');
+      row.className = 'keyrow' + (taken ? '' : ' isopen');
+      row.appendChild(document.createElement('code')).textContent = k;
+      var t = document.createElement('span'); t.className = 'kt';
+      t.textContent = title ? title.textContent : k;
+      row.appendChild(t);
+      var w = document.createElement('span'); w.className = 'kw';
+      w.textContent = who || 'open';
+      row.appendChild(w);
+      index.appendChild(row);
+    });
+  }
+
+  /* every seat starts open, with an empty portrait */
+  [].forEach.call(ROOT.querySelectorAll('[data-seat]'), function(el){
+    seats[el.getAttribute('data-seat')] = el;
+    strip(el).appendChild(pic());
+  });
+
+  /* Where Confluence keeps an attachment's comment differs by version, and an
+     unknown expand is silently ignored rather than erroring — so ask broadly and
+     read every place it is known to appear. */
+  function commentOf(a){
+    return ((a.metadata && a.metadata.comment) ||
+            (a.extensions && a.extensions.comment) ||
+            (a.version && a.version.message) || '').trim();
+  }
+
+  /* One comment line:  seat key | Name | short description
+     The description replaces the seat's default one-liner; leave it off to keep
+     the default. Key only is fine too — a photo with no name attached to a seat. */
+  function parseComment(c){
+    var p = c.split('|');
+    var key = (p[0] || '').trim().toLowerCase();          /* forgive Tech-ABAP */
+    if (!seats[key]) return null;                         /* not a seat key — ignore */
+    return { seat: key, name: (p[1] || '').trim(), note: (p[2] || '').trim() };
+  }
+
+  /* the page's own attachment comments, which win over people.json */
+  function fromComments(){
+    if (!PID || !window.fetch) return;
+    fetch(CTX + '/rest/api/content/' + PID + '/child/attachment?limit=200&expand=metadata,extensions,version',
+          { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(function(r){ return r.ok ? r.json() : Promise.reject('HTTP ' + r.status); })
+      .then(function(j){
+        var ctx = (j._links && j._links.context) || CTX, found = {}, n = 0;
+        (j.results || []).forEach(function(a){
+          var c = commentOf(a);
+          if (!c) return;                                 /* uncommented attachment */
+          var s = parseComment(c);
+          if (!s) return;
+          n++;
+          (found[s.seat] = found[s.seat] || []).push({
+            name: s.name,
+            note: s.note,
+            photo: (a._links && a._links.download) ? ctx + a._links.download : a.title
+          });
+        });
+        Object.keys(found).forEach(function(k){ fill(k, found[k]); });
+        renderIndex();
+        if (window.console) console.info('[SAP AI Factory] ' + n + ' assignment(s) from attachment comments');
+      })
+      .catch(function(e){
+        /* a promo page must not shout at the reader; the bundled copy still stands */
+        if (window.console) console.warn('[SAP AI Factory] attachment comments not read:', e);
+      });
+  }
+
+  function boot(){
+    apply(window.SAF_PEOPLE);
+    renderIndex();
+    fromComments();
+  }
+
+  /* In Confluence the assignments are inlined above this block, so boot straight
+     away. Opened locally they are not, so pull the generated shim -- with a
+     timestamp, or the browser serves the copy from before the last build. */
+  if (window.SAF_PEOPLE) boot();
+  else {
+    var s = document.createElement('script');
+    s.src = 'people.js?t=' + Date.now();
+    s.onload = boot;
+    s.onerror = boot;            /* no shim next to the page: every seat stays open */
+    document.head.appendChild(s);
+  }
+})();
+</script>
+
+</div>
