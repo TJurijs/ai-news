@@ -30,5 +30,11 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:app
+      - name: Test the production editor in a browser
+        run: |
+          if command -v google-chrome >/dev/null; then
+            TEST_CHROME=1 npm run test:app
+          else
+            npx playwright install --with-deps --only-shell chromium
+            npm run test:app
+          fi

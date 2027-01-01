@@ -48,7 +48,9 @@ test("the built editor and agent tools share an isolated edition", { timeout: 50
   assert.equal((await api("generate", { text: "Verify you are human" })).status, 422);
   const old = { id: "story", headline: "Fictional robot workshop", summary: "Twelve people built robots.",
     sourceUrl: "https://example.org/robot?utm_source=abc", availableImages: ["https://example.org/picture.jpg"] };
-  const browser = await chromium.launch();
+  // Hosted Linux runners already include Chrome. Local checks use the
+  // Playwright-managed browser unless explicitly asked to use that channel.
+  const browser = await chromium.launch(process.env.TEST_CHROME === "1" ? { channel: "chrome" } : {});
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(12000);
