@@ -20,6 +20,7 @@ export interface Article {
   imageSuggestion: string;
   imageUrl?: string;
   sourceUrl?: string;
+  sourceUrls?: string[];
   availableImages?: ImageCandidate[];
   imageQueries?: string[];
   createdAt?: string;
@@ -44,11 +45,23 @@ export interface LibraryEntry {
   internal?: boolean;
 }
 
+export interface Edition {
+  revision: number;
+  articles: Article[];
+}
+
+export type Provider = "codex" | "gemini";
+export interface ProviderStatus {
+  provider: Provider;
+  model: string;
+  codex: boolean;
+  gemini: boolean;
+}
+
 export interface NewsletterConfig {
   to: string[];
   cc: string[];
-  /** Supports {date} and {count} placeholders. */
-  subjectTemplate: string;
+  provider: Provider;
   model: string;
   /** Send Cmd+V to Outlook automatically after opening the draft. */
   autoPaste: boolean;

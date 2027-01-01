@@ -26,14 +26,15 @@ function serialise<T>(task: () => Promise<T>): Promise<T> {
 async function readIndex(): Promise<LibraryEntry[]> {
   try {
     return JSON.parse(await fs.readFile(INDEX_PATH, "utf8")) as LibraryEntry[];
-  } catch {
-    return [];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw new Error("Cannot read the image library. Check data/library/index.json.");
   }
 }
 
 async function writeIndex(entries: LibraryEntry[]): Promise<void> {
   await fs.mkdir(FILES_DIR, { recursive: true });
-  const tmp = `${INDEX_PATH}.${process.pid}.tmp`;
+  const tmp = `${INDEX_PATH}.${randomUUID()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(entries, null, 2), "utf8");
   await fs.rename(tmp, INDEX_PATH);
 }

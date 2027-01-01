@@ -20,14 +20,13 @@ export async function prepareArticlesForEmail(
   width: number,
 ): Promise<Article[]> {
   return Promise.all(
-    articles.map(async (article) => {
+    articles.map(async (article, index) => {
       if (!article.imageUrl) return article;
       try {
         const dataUrl = await resizeToDataUrl(loadableUrl(article.imageUrl), width);
         return { ...article, imageUrl: dataUrl };
       } catch {
-        // Keep the original reference rather than dropping the image entirely.
-        return article;
+        throw new Error(`The image in story ${index + 1} could not be loaded. Replace or remove it, then retry.`);
       }
     }),
   );

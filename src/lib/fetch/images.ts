@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 import type { ImageCandidate } from "@/types";
+import { publicUrl } from "./network";
 
 /** Selectors that identify an article body across the CMSes we care about. */
 export const ARTICLE_SCOPES = [
@@ -85,7 +86,7 @@ export async function harvestImages(page: Page): Promise<ImageCandidate[]> {
       isSocial: boolean,
     ) => {
       const url = abs(candidate);
-      if (!url || !/^https?:/.test(url) || seen.has(url)) return;
+      if (!url || url.length > 16384 || !/^https?:/.test(url) || seen.has(url)) return;
       // svg and gif don't render reliably in Outlook, so they're not useful here.
       if (/\.(svg|gif)(\?|$)/i.test(url)) return;
       let w = width;
@@ -96,7 +97,7 @@ export async function harvestImages(page: Page): Promise<ImageCandidate[]> {
         url,
         width: w || undefined,
         height: h || undefined,
-        alt: alt || undefined,
+        alt: alt?.slice(0, 500) || undefined,
         inArticle,
         isSocial,
       });
@@ -133,6 +134,7 @@ export async function harvestImages(page: Page): Promise<ImageCandidate[]> {
   }, ARTICLE_SCOPES);
 
   const filtered = raw.filter((c) => {
+    try { publicUrl(c.url); } catch { return false; }
     // Only reject on dimensions we actually know; unknown stays in.
     if (c.width && c.width < MIN_DIMENSION) return false;
     if (c.height && c.height < MIN_DIMENSION) return false;
@@ -146,6 +148,7 @@ export async function harvestImages(page: Page): Promise<ImageCandidate[]> {
 
   return filtered
     .sort((a, b) => score(b) - score(a))
+    .slice(0, 100)
     .map<ImageCandidate>((c) => ({
       url: c.url,
       width: c.width,

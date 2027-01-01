@@ -1,10 +1,6 @@
-"use client";
-
-import React from "react";
 import type { Article } from "@/types";
-
-const INPUT_CLASS =
-  "w-full px-4 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent";
+import { MAX_SOURCES } from "@/lib/sources";
+import styles from "./editor.module.css";
 
 interface ArticleFieldsProps {
   value: Article;
@@ -12,72 +8,62 @@ interface ArticleFieldsProps {
 }
 
 export function ArticleFields({ value, onChange }: ArticleFieldsProps) {
+  const words = value.summary.match(/\S+/g)?.length ?? 0;
+  const links = value.sourceUrls ?? (value.sourceUrl ? [value.sourceUrl] : []);
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div>
-        <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-          Headline
-        </label>
-        <input
-          type="text"
-          value={value.headline || ""}
+        <label htmlFor="story-headline">Headline</label>
+        <textarea
+          id="story-headline"
+          name="headline"
+          value={value.headline}
           onChange={(e) => onChange({ headline: e.target.value })}
           required
-          className={INPUT_CLASS}
-          placeholder="Enter article headline"
+          rows={2}
+          placeholder="What changed?"
         />
       </div>
-
       <div>
-        <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+        <label htmlFor="story-summary">
           Summary
+          <span className={styles.hint}>{words} {words === 1 ? "word" : "words"}</span>
         </label>
         <textarea
-          value={value.summary || ""}
+          id="story-summary"
+          value={value.summary}
           onChange={(e) => onChange({ summary: e.target.value })}
           required
           rows={5}
-          className={INPUT_CLASS}
-          placeholder="Enter article summary"
+          placeholder="Describe the news and why it matters."
         />
       </div>
-
       <div>
-        <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-          Image note (internal, not sent)
+        <label htmlFor="story-links">
+          Sources
+          <span className={styles.hint}>Up to {MAX_SOURCES} links, one per line</span>
         </label>
-        <input
-          type="text"
-          value={value.imageSuggestion || ""}
+        <textarea
+          id="story-links"
+          rows={3}
+          value={links.join("\n")}
+          onChange={(e) => onChange({ sourceUrls: e.target.value.split("\n") })}
+          spellCheck={false}
+          inputMode="url"
+          placeholder="https://example.com/article"
+        />
+      </div>
+      <div>
+        <label htmlFor="story-idea">
+          Image idea
+          <span className={styles.hint}>Excluded from the email</span>
+        </label>
+        <textarea
+          id="story-idea"
+          value={value.imageSuggestion}
           onChange={(e) => onChange({ imageSuggestion: e.target.value })}
-          className={INPUT_CLASS}
-          placeholder="Describe the image needed"
-        />
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-          Image URL
-        </label>
-        <input
-          type="text"
-          value={value.imageUrl || ""}
-          onChange={(e) => onChange({ imageUrl: e.target.value })}
-          className={INPUT_CLASS}
-          placeholder="https://example.com/image.jpg"
-        />
-      </div>
-
-      <div>
-        <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-          Source URL (optional)
-        </label>
-        <input
-          type="url"
-          value={value.sourceUrl || ""}
-          onChange={(e) => onChange({ sourceUrl: e.target.value })}
-          className={INPUT_CLASS}
-          placeholder="https://example.com/news-article"
+          rows={2}
+          placeholder="Describe the people, products or setting."
         />
       </div>
     </div>

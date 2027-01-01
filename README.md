@@ -1,123 +1,89 @@
-# AI Newsletter Generator
+![AI News — a local newsletter studio. From source links to email drafts.](docs/assets/cover.jpg)
 
-A local tool for building corporate technology newsletters. Paste an article URL, get a
-headline and summary, pick an image, and open a prefilled Outlook draft.
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> &nbsp;·&nbsp;
+  <a href="docs/setup.md">Setup &amp; privacy</a> &nbsp;·&nbsp;
+  <a href="docs/agents.md">CLI &amp; MCP</a> &nbsp;·&nbsp;
+  <a href="https://github.com/TJurijs/ai-news/releases/latest">Latest release</a>
+</p>
 
-## Features
+**AI News** turns a reading list into an illustrated newsletter. Combine several sources into one story, check the copy against the original links, and preview the email before it leaves your desk.
 
-- **Real-browser fetching** — pages load in a local headless Chromium, so JavaScript-rendered
-  articles work, cookie-consent walls are dismissed automatically, and there are no third-party
-  rate limits.
-- **Validated extraction** — the extracted text is checked against the headline and screened for
-  consent-page and paywall boilerplate. A bad fetch produces a clear error instead of a
-  confidently wrong summary.
-- **Clean article links** — newsletter click-tracker wrappers are unwrapped and `utm_*`-style
-  tracking parameters stripped, so the published link is the plain article URL. Functional
-  parameters such as NYT gift-link codes are preserved.
-- **AI summarisation** — headline, summary, and image search keywords via Google Gemini.
-- **Three image sources** — every image found on the article page (with real dimensions), a
-  keyword web search, and a reusable local library of saved images.
-- **Reusable image library** — save logos and stock shots once with keywords; they are suggested
-  automatically on future articles that mention the same companies or products.
-- **Cropping** — 16:9, 4:3, 1:1, or free, applied client-side.
-- **Outlook draft automation** — opens a draft on macOS with To, Cc, and subject prefilled from
-  your settings, and pastes the newsletter in. It never sends.
+The editor runs on your computer. You can write by hand, ask ChatGPT or Gemini for a draft, or work with an agent in the same edition. **You decide when to send.**
 
-## Tech stack
+[![AI News editor with a source panel and three illustrated example stories about birdsong, maps and satellite imagery](docs/assets/editor.png)](docs/assets/editor.png)
 
-- **Framework**: Next.js 16 (App Router), React 19, TypeScript
-- **Styling**: Tailwind CSS 4
-- **Fetching**: Playwright (Chromium) + `@mozilla/readability` + jsdom
-- **AI**: Google Gemini (`gemini-3.6-flash` by default)
-- **Image search**: DuckDuckGo (no API key required)
+*The sample edition uses fictional stories and links. A fresh install starts empty.*
 
-## Quickstart
+## Quick start
 
-### Prerequisites
+Use **Node.js 24** and npm. Node.js 22.13 or later in the 22.x series also works.
 
-- Node.js 18+
-- A Google Gemini API key from [Google AI Studio](https://aistudio.google.com/)
-- macOS with classic Microsoft Outlook, for the draft automation only
-
-### Install
-
-```bash
-npm install
-```
-
-Playwright needs a Chromium build. If you don't already have one cached:
-
-```bash
+```sh
+git clone https://github.com/TJurijs/ai-news.git
+cd ai-news
+npm ci
 npx playwright install chromium
-```
-
-Create `.env` in the project root:
-
-```env
-GEMINI_API_KEY=your_api_key_here
-```
-
-Then start the dev server:
-
-```bash
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open [localhost:3000](http://localhost:3000) or the local address printed in your terminal. Select **Write manually**, add a headline and summary, then **Save story** and **Preview**. You can try this without an AI account.
 
-## Usage
+For a stable local build, run `npm run build` and then `npm start` in place of `npm run dev`.
 
-1. Paste an article URL and press **Generate**.
-2. Click the pencil to edit. In the right-hand panel pick an image from **From article**,
-   **Web search**, or **Library**, and crop it if needed.
-3. Hover any image and click the bookmark icon to save it to the library with keywords, so it is
-   offered automatically next time.
-4. Open **Settings** (gear icon) to set the recipients, subject template, model, and email width.
-5. Click **Open in Outlook**. A draft opens, prefilled and populated. Review it, then send it
-   yourself.
+## Make an edition
 
-**Copy** puts the same newsletter on your clipboard without touching Outlook.
+| Step | What you can do |
+| --- | --- |
+| **Collect** | Paste up to five links about the same story. If a publisher blocks access, keep the readable sources or paste text you have permission to use. |
+| **Edit** | Generate a first draft or start with your own notes. Open a headline to revise the story and its citations. |
+| **Illustrate** | Pick an image from the article, search the web, upload a file or generate an illustration. Crop it and save it to your library. |
+| **Arrange** | Move stories into reading order. Preview the email, including its images and source links, at your preferred width. |
+| **Export** | Copy formatted HTML and plain text to the clipboard. On macOS, you can also open a draft in classic Outlook with recipients and a generated subject. |
 
-## macOS permissions
+The subject uses the number of weeks since your previous edition and up to three highlights. An example for the sample stories above would be
 
-The Outlook integration drives Outlook through AppleScript, which macOS gates behind privacy
-prompts.
+> 4 Weeks in AI: Things you probably missed. A tiny model recognizes birdsong. AI traces a shifting coastline. Satellites sort photos in orbit.
 
-**Default setup needs one grant.** The first attempt shows a *"wants to control Microsoft
-Outlook"* dialog — click OK. That's enough to open a draft with the recipients, subject, and
-newsletter body all filled in. Manage it later under System Settings → Privacy & Security →
-Automation.
+## Choose a writing tool
 
-**Only if you enable "insert the body with Cmd+V" in Settings** do you also need:
+| Option | Setup | Available for |
+| --- | --- | --- |
+| **ChatGPT via Codex** | Sign in with ChatGPT using `codex login`, then check **Settings**. | Stories, subjects and image generation |
+| **Gemini** | Set `GEMINI_API_KEY` in `.env`, restart, and select a model in **Settings**. | Stories and subjects |
+| **Manual editing** | Choose **Write manually**. | Writing, image selection, preview and copy |
 
-- Automation for **System Events** (another *"wants to control"* dialog), and
-- **Accessibility**, granted to whichever app runs the dev server (Terminal, iTerm, VS Code),
-  under System Settings → Privacy & Security → Accessibility.
+Writing and image generation are separate choices. Generating an image always uses ChatGPT, even when Gemini writes the story. See [account setup and data flow](docs/setup.md) for what each provider receives.
 
-Denied Accessibility shows up as `osascript is not allowed assistive access`. Note that Cmd+V
-pastes wherever the cursor happens to be, and a new Outlook message starts with focus in the To
-field — so the paste mode expects you to click into the body first. The clipboard always holds the
-newsletter, so pressing Cmd+V yourself works regardless of this setting.
+## Work with an agent
+
+The browser, command line and [Model Context Protocol](https://modelcontextprotocol.io/) server share one edition. Ask an agent to prepare stories, then review them in the browser. Each save checks the edition revision so an older draft cannot silently overwrite a newer one.
+
+Run these read-only commands in a second terminal while the app is running.
+
+```sh
+node scripts/news.mjs status
+node scripts/news.mjs list
+node scripts/news.mjs help
+```
+
+The [agent guide](docs/agents.md) covers all 14 commands, batch imports, blocked sources and MCP setup. The agent tools cannot open Outlook or send mail.
 
 ## Local data
 
-Everything user-specific lives in `data/`, which is gitignored:
+Keep the server on **localhost**. It is a single-user editor with access to local files and connected accounts. Generation uses the provider you select. Visiting sources and searching for images also makes network requests.
 
-- `data/config.json` — recipients, subject template, model, email width
-- `data/library/index.json` — image library metadata and keywords
-- `data/library/files/` — the saved image bytes
+Back up the whole `data/` folder to keep your drafts, pictures and settings together. Both `data/` and `.env` are ignored by Git. Read the [setup guide](docs/setup.md) for recovery, privacy, alternate ports and Outlook permissions.
 
-Articles in progress are held in browser localStorage. Cropped images are written to `data/`
-rather than inlined, so the storage quota isn't a problem.
+## Development
 
-## Notes
+```sh
+npm run lint
+npm test
+npm run build
+npm run test:app
+```
 
-- Some publishers block automated access outright (Reuters returns 401 even to a real browser).
-  These produce an explicit error; use a different source.
-- Images are inlined as data URIs when exporting, because that is what lets Outlook's paste
-  handler convert them into proper inline attachments. Remote or base64 images written directly
-  into an HTML body do not render for recipients on Outlook for Windows.
+The browser test runs the production build against temporary data. The default checks do not request AI generation or open Outlook. See [testing notes](docs/setup.md#testing) for optional live checks.
 
-## License
-
-MIT
+[MIT license](LICENSE) · [Report a bug](https://github.com/TJurijs/ai-news/issues) · [Release notes](https://github.com/TJurijs/ai-news/releases)

@@ -8,7 +8,7 @@ import type { NewsletterConfig } from "@/types";
 export const DEFAULT_CONFIG: NewsletterConfig = {
   to: [],
   cc: [],
-  subjectTemplate: "AI News Digest — {date}",
+  provider: "codex",
   model: DEFAULT_MODEL,
   // Off by default: writing the body directly needs only the Outlook Automation
   // grant, while pasting also needs System Events plus Accessibility.

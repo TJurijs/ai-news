@@ -1,60 +1,69 @@
-import { NextResponse } from "next/server";
-import { ExtractionError, fetchArticle } from "@/lib/fetch/extract";
-import { DEFAULT_MODEL, GeminiError, summariseArticle } from "@/lib/gemini";
+import { AIError, summariseArticle } from "@/lib/ai";
+import { inputFailure, readBody, readSources, unavailable } from "@/lib/fetch/sources";
+import { invalid, MAX_TEXT } from "@/lib/fetch/validation";
 import { matchLibrary } from "@/lib/library/match";
 import type { ImageCandidate } from "@/types";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 180;
 
 export async function POST(req: Request) {
-  let url: string;
-  let model: string;
   try {
-    const body = await req.json();
-    url = typeof body.url === "string" ? body.url.trim() : "";
-    model = typeof body.model === "string" && body.model ? body.model : DEFAULT_MODEL;
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
+    const body = await readBody(req);
+    const { provider, model } = body;
+    if (provider !== undefined && provider !== "codex" && provider !== "gemini") {
+      invalid("Select Codex or Gemini.");
+    }
+    if (model !== undefined && typeof model !== "string") invalid("Model must be a string.");
 
-  if (!url) {
-    return NextResponse.json({ error: "A URL is required." }, { status: 400 });
-  }
+    const { extracted, links, failures } = await readSources(body, req.signal);
+    if (!extracted.length || (failures.length && !body.allowPartial)) {
+      return unavailable(failures, extracted.length);
+    }
 
-  try {
-    const article = await fetchArticle(url);
-    const summary = await summariseArticle(article.text, model);
+    const article = extracted[0];
+    const budget = Math.floor(MAX_TEXT / extracted.length);
+    // Keep gift-link tokens and URL query strings out of model requests.
+    const content = extracted.map((item, i) => {
+      const site = item.canonicalUrl ? new URL(item.canonicalUrl).hostname : "Pasted text";
+      return `SOURCE ${i + 1}: ${site}\n${item.text.slice(0, budget)}`;
+    }).join("\n\n");
+    req.signal.throwIfAborted();
+    const summary = await summariseArticle(content, { provider, model, signal: req.signal });
 
-    // Surface previously saved images that match this article's keywords, so
-    // logos and stock shots don't have to be found again.
     const libraryMatches = await matchLibrary([
       ...summary.imageQueries,
       ...summary.headline.split(/\s+/),
-    ]);
+    ]).catch(() => []);
+    const seen = new Set<string>();
+    const availableImages: ImageCandidate[] = [
+      ...libraryMatches, ...extracted.flatMap((item) => item.images),
+    ].filter(({ url }) => {
+      if (seen.has(url)) return false;
+      seen.add(url);
+      return true;
+    });
 
-    const availableImages: ImageCandidate[] = [...libraryMatches, ...article.images];
-
-    return NextResponse.json({
+    return Response.json({
       ...summary,
-      // The cleaned link, not what was pasted: redirects followed, tracking gone.
-      sourceUrl: article.canonicalUrl,
+      sourceUrl: links[0],
+      sourceUrls: links,
       availableImages,
+      warnings: failures,
       meta: {
-        extractedChars: article.text.length,
+        extractedChars: extracted.reduce((total, item) => total + item.text.length, 0),
+        sourceCount: links.length || 1,
         titleOverlap: Number(article.titleOverlap.toFixed(2)),
         strategy: article.strategy,
         siteName: article.siteName,
-        imageCount: article.images.length,
+        imageCount: availableImages.length,
         libraryMatches: libraryMatches.length,
       },
     });
   } catch (error) {
-    if (error instanceof ExtractionError || error instanceof GeminiError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof AIError && !req.signal.aborted) {
+      return Response.json({ error: error.message, code: "AI_ERROR" }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Failed to process request";
-    console.error("Error generating article:", error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return inputFailure(error, req.signal);
   }
 }

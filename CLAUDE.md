@@ -1,11 +1,11 @@
 # CLAUDE.md
 
-Guidance for working in this repo.
+For the shared edition, CLI, and MCP tools, see [AGENTS.md](AGENTS.md) and [docs/agents.md](docs/agents.md).
 
 ## What this is
 
 A local-only Next.js 16 app for assembling a corporate tech newsletter: fetch article URLs,
-summarise with Gemini, pick images, open a prefilled Outlook draft. Single user, runs on
+summarise with ChatGPT via Codex or Gemini, pick or generate images, open a prefilled Outlook draft. Single user, runs on
 `localhost`, no auth, no deployment target.
 
 ## Commands
@@ -25,7 +25,10 @@ src/lib/
   models.ts               Client-safe model list.
   configDefaults.ts       Client-safe config defaults.
   config.ts               Server-side config read/write (data/config.json).
-  gemini.ts               Summarisation call. Server only.
+  ai.ts                   Article and subject generation. Server only.
+  codex.ts                ChatGPT subscription via Codex CLI, including illustrations.
+  gemini.ts               Optional Gemini generation.
+  edition.ts              Shared edition schema, revision checks and storage.
   fetch/browser.ts        Playwright Chromium singleton.
   fetch/consent.ts        Consent-wall dismissal.
   fetch/extract.ts        Orchestrates fetch -> Readability -> validation. Entry: fetchArticle().
@@ -90,7 +93,7 @@ must survive. Don't switch it to an allowlist.
 
 **Draft only, never send.** Nothing in this repo should call Outlook's `send`.
 
-**Crops go to disk.** Articles live in localStorage, which caps around 5MB. Cropped images are
+**Crops go to disk.** Articles live in data/edition.json. Cropped images are
 POSTed to `/api/library` with `internal: true` and referenced by URL. Internal entries are hidden
 from the Library tab and from keyword matching.
 
@@ -105,8 +108,7 @@ string matching at call sites.
 ## Gotchas
 
 - Fetches take roughly 7–15s. Fonts, media, and ad/analytics hosts are aborted in
-  `fetch/browser.ts` to keep that down; the browser context is reused across requests and parked
-  on `globalThis` so dev-server hot reloads don't leak browser processes.
+  `fetch/browser.ts` to keep that down; Chromium is reused across requests with a fresh context per source.
 - Some publishers block real browsers too (Reuters → 401). That is expected, not a bug.
 - DuckDuckGo image search is unofficial and needs a scraped `vqd` token. If it breaks, it is
   isolated to `search/images.ts`; article images and the library keep working.

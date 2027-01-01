@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { randomUUID } from "crypto";
 import { promisify } from "util";
+import { parseRecipient } from "./recipients";
 
 const run = promisify(execFile);
 
@@ -85,12 +86,12 @@ function esc(value: string): string {
 
 function recipientBlock(kind: "to" | "cc", addresses: string[]): string {
   return addresses
-    .map(
-      (address) =>
-        `    make new ${kind} recipient at end of ${kind} recipients with properties {email address:{address:"${esc(
-          address,
-        )}"}}`,
-    )
+    .flatMap((value) => {
+      const recipient = parseRecipient(value);
+      if (!recipient) return [];
+      const name = recipient.name ? `name:"${esc(recipient.name)}", ` : "";
+      return `    make new ${kind} recipient at end of ${kind} recipients with properties {email address:{${name}address:"${esc(recipient.address)}"}}`;
+    })
     .join("\n");
 }
 

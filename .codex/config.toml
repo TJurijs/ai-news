@@ -1,0 +1,4 @@
+[mcp_servers.ai-news]
+command = "node"
+args = ["scripts/mcp.mjs"]
+tool_timeout_sec = 360

@@ -5,16 +5,10 @@ import { canonicaliseArticleUrl, unwrapRedirect } from "../url";
 import { getContext } from "./browser";
 import { dismissConsent, removeOverlays } from "./consent";
 import { ARTICLE_SCOPES, harvestImages } from "./images";
+import { checkAccess, checkResponse, ExtractionError, MIN_CHARS } from "./validation";
+import { publicUrl, UnsafeAddress } from "./network";
 
-/** Carries an actionable reason and an HTTP status back to the UI. */
-export class ExtractionError extends Error {
-  status: number;
-  constructor(message: string, status = 422) {
-    super(message);
-    this.name = "ExtractionError";
-    this.status = status;
-  }
-}
+export { ExtractionError } from "./validation";
 
 /**
  * Page regions that are usually not the article body.
@@ -26,6 +20,8 @@ export class ExtractionError extends Error {
  * article subtree and only strips small junk found inside it.
  */
 const JUNK_SELECTORS = [
+  "script",
+  "style",
   "nav",
   "header",
   "footer",
@@ -51,25 +47,6 @@ const JUNK_SELECTORS = [
   ".ad",
 ];
 
-const CONSENT_SIGNS = [
-  "manage your consent preferences",
-  "targeted advertising",
-  "these cookies allow us",
-  "strictly necessary cookies",
-  "consent preferences",
-  "privacy center",
-  "store and/or access information on a device",
-  "we and our partners use cookies",
-];
-
-const PAYWALL_SIGNS = [
-  "subscribe to continue",
-  "sign in to read",
-  "become a subscriber",
-  "this article is for subscribers",
-];
-
-const MIN_CHARS = 400;
 const MIN_TITLE_OVERLAP = 0.3;
 
 const STOP_WORDS = new Set([
@@ -92,64 +69,39 @@ function titleOverlap(title: string, text: string): number {
 
 function readabilityParse(html: string, url: string) {
   const dom = new JSDOM(html, { url });
-  const parsed = new Readability(dom.window.document).parse();
-  return {
-    title: parsed?.title || "",
-    text: (parsed?.textContent || "").replace(/\s+/g, " ").trim(),
-    byline: parsed?.byline || undefined,
-    siteName: parsed?.siteName || undefined,
-  };
-}
-
-function validate(text: string, url: string): void {
-  const lower = text.toLowerCase();
-  if (text.length < MIN_CHARS) {
-    throw new ExtractionError(
-      `Only ${text.length} characters of article text could be extracted from ${url} (need at least ${MIN_CHARS}). The page may be a listing, a video, or behind a wall.`,
-    );
-  }
-  const consentHits = CONSENT_SIGNS.filter((s) => lower.includes(s));
-  if (consentHits.length >= 2) {
-    throw new ExtractionError(
-      `${url} returned a cookie-consent page instead of the article (matched "${consentHits[0]}"). The consent wall could not be dismissed automatically.`,
-    );
-  }
-  const paywallHits = PAYWALL_SIGNS.filter((s) => lower.includes(s));
-  if (paywallHits.length && text.length < 1200) {
-    throw new ExtractionError(
-      `${url} appears to be paywalled (matched "${paywallHits[0]}"). Only ${text.length} characters were readable.`,
-    );
+  try {
+    const parsed = new Readability(dom.window.document, { maxElemsToParse: 15000 }).parse();
+    return {
+      title: parsed?.title || "",
+      text: (parsed?.textContent || "").replace(/\s+/g, " ").trim(),
+      byline: parsed?.byline || undefined,
+      siteName: parsed?.siteName || undefined,
+    };
+  } finally {
+    dom.window.close();
   }
 }
 
-export async function fetchArticle(rawUrl: string): Promise<ExtractedArticle> {
-  // Newsletter click-trackers hide the article inside a query parameter; fetch
-  // the real page rather than the redirector.
+export async function fetchArticle(rawUrl: string, signal?: AbortSignal): Promise<ExtractedArticle> {
   const url = unwrapRedirect(rawUrl.trim());
-
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(url);
-  } catch {
-    throw new ExtractionError(`"${url}" is not a valid URL.`, 400);
-  }
-  if (!/^https?:$/.test(parsedUrl.protocol)) {
-    throw new ExtractionError("Only http and https URLs are supported.", 400);
-  }
-
-  const context = await getContext();
-  const page = await context.newPage();
+  const timeout = AbortSignal.timeout(30000);
+  const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  let context: Awaited<ReturnType<typeof getContext>> | undefined;
+  const close = () => context?.close().catch(() => {});
 
   try {
-    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
-    const status = response?.status() ?? 0;
-    if (status >= 400) {
-      throw new ExtractionError(
-        `${url} returned HTTP ${status}. The site is blocking automated access; open it in your browser and use a different source.`,
-        status,
-      );
+    publicUrl(url);
+    stop.throwIfAborted();
+    context = await getContext();
+    stop.throwIfAborted();
+    stop.addEventListener("abort", close, { once: true });
+    const page = await context.newPage();
+    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
+    checkResponse(response?.status() ?? 0);
+    const mime = response?.headers()["content-type"]?.split(";")[0].trim();
+    if (mime && !["text/html", "application/xhtml+xml", "text/plain"].includes(mime)) {
+      throw new ExtractionError("This link does not lead to an article page. Paste its text or choose another link.");
     }
-
     await dismissConsent(page);
     await removeOverlays(page);
 
@@ -161,10 +113,16 @@ export async function fetchArticle(rawUrl: string): Promise<ExtractedArticle> {
       }
       window.scrollTo(0, 0);
     });
-    await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
+    await page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {});
 
-    // Images first: scrubbing junk below would strip figure wrappers.
-    const images = await harvestImages(page);
+    const visible = await page.evaluate(() => ({
+      title: document.title,
+      text: document.body.innerText.slice(0, 100000),
+    }));
+    checkAccess(visible.text, visible.title);
+
+    // If optional image discovery fails, the article is still usable.
+    const images = await harvestImages(page).catch(() => []);
 
     const { candidates, pageTitle, canonical, ogUrl } = await page.evaluate(
       ({ junk, scopes }) => {
@@ -212,6 +170,9 @@ export async function fetchArticle(rawUrl: string): Promise<ExtractedArticle> {
         const densest = findDensest();
         const protectedRoot = scoped ?? densest;
 
+        // Scripts/styles are never article prose. Strip them even inside a
+        // protected article before JSDOM parses the HTML on the server.
+        document.querySelectorAll("script, style").forEach((el) => el.remove());
         for (const selector of junk) {
           for (const el of document.querySelectorAll(selector)) {
             if (protectedRoot) {
@@ -234,7 +195,7 @@ export async function fetchArticle(rawUrl: string): Promise<ExtractedArticle> {
         html.push({ strategy: "full", html: document.documentElement.outerHTML });
 
         return {
-          candidates: html,
+          candidates: html.filter((item) => item.html.length <= 2_000_000),
           pageTitle:
             document.querySelector('meta[property="og:title"]')?.getAttribute("content") ||
             document.querySelector("h1")?.textContent ||
@@ -260,7 +221,7 @@ export async function fetchArticle(rawUrl: string): Promise<ExtractedArticle> {
       } catch {
         continue;
       }
-      if (!parsed.text) continue;
+      if (parsed.text.length < MIN_CHARS) continue;
       const overlap = titleOverlap(pageTitle, parsed.text);
       const enriched = { ...parsed, strategy: candidate.strategy, overlap };
       if (!best) {
@@ -270,26 +231,29 @@ export async function fetchArticle(rawUrl: string): Promise<ExtractedArticle> {
       const beats =
         overlap > best.overlap + 0.1 ||
         (Math.abs(overlap - best.overlap) <= 0.1 && parsed.text.length > best.text.length);
-      if (beats && parsed.text.length >= MIN_CHARS) best = enriched;
+      if (beats) best = enriched;
     }
 
-    if (!best || !best.text) {
-      throw new ExtractionError(`No article text could be extracted from ${url}.`);
+    if (!best) {
+      throw new ExtractionError("Too little article text was readable. Paste the article text or try a direct link.");
     }
 
-    validate(best.text, url);
+    checkAccess(best.text, pageTitle);
 
     if (best.overlap < MIN_TITLE_OVERLAP) {
       throw new ExtractionError(
-        `The text extracted from ${url} doesn't match its headline ("${pageTitle.slice(0, 60)}") — it likely belongs to a different story on the page. Try the article's canonical URL.`,
+        "The text on this page does not match the headline. Paste the article text or try its direct link.",
+        422, "MISMATCH",
       );
     }
+    const canonicalUrl = canonicaliseArticleUrl(page.url(), [canonical, ogUrl]);
+    publicUrl(canonicalUrl);
+    stop.throwIfAborted();
 
     return {
       title: pageTitle.trim() || best.title,
       text: best.text,
-      // page.url() is post-redirect; the page's own canonical is cleaner still.
-      canonicalUrl: canonicaliseArticleUrl(page.url(), [canonical, ogUrl]),
+      canonicalUrl,
       byline: best.byline,
       siteName: best.siteName,
       images,
@@ -298,12 +262,20 @@ export async function fetchArticle(rawUrl: string): Promise<ExtractedArticle> {
     };
   } catch (error) {
     if (error instanceof ExtractionError) throw error;
-    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
-    if (/Timeout|timeout/.test(message)) {
-      throw new ExtractionError(`${url} took too long to load (30s timeout).`, 504);
+    if (error instanceof UnsafeAddress) throw new ExtractionError(error.message, 400, "UNSAFE_URL");
+    const message = error instanceof Error ? error.message : "";
+    if (timeout.aborted || /timeout/i.test(message)) {
+      throw new ExtractionError("The page took too long to load. Retry or paste the article text.", 504, "TIMEOUT");
     }
-    throw new ExtractionError(`Could not load ${url}: ${message}`, 502);
+    if (/executable doesn't exist|playwright install/i.test(message)) {
+      throw new ExtractionError(
+        "Chromium is missing. Run npx playwright install chromium or paste the article text.",
+        503, "BROWSER_UNAVAILABLE",
+      );
+    }
+    throw new ExtractionError("Could not load the page. Check the link or paste the article text.", 502, "NETWORK");
   } finally {
-    await page.close().catch(() => {});
+    stop.removeEventListener("abort", close);
+    await close();
   }
 }

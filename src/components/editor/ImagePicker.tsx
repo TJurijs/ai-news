@@ -1,297 +1,324 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { BookmarkPlus, Loader2, Search, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { BookmarkPlus, Check, Loader2, Search, Sparkles, Trash2 } from "lucide-react";
 import type { ImageCandidate } from "@/types";
 import { loadableUrl } from "./ImageCropper";
+import styles from "./editor.module.css";
 
-type Tab = "article" | "search" | "library";
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: "article", label: "From article" },
-  { id: "search", label: "Web search" },
-  { id: "library", label: "Library" },
-];
+const TABS = {
+  article: "Story",
+  search: "Web",
+  library: "Library",
+  generate: "Generate",
+};
+type Tab = keyof typeof TABS;
+type Action = Exclude<Tab, "article"> | "save" | "delete";
 
 interface ImagePickerProps {
   articleImages: ImageCandidate[];
   queries: string[];
   selectedUrl?: string;
-  onSelect: (url: string) => void;
-  onNotify: (message: string, kind: "success" | "error") => void;
+  headline: string;
+  idea: string;
+  onSelect: (url: string, generated?: ImageCandidate) => void;
+  onBusy: (busy: boolean) => void;
+  onDelete: (libraryId: string) => void;
 }
 
 export function ImagePicker({
-  articleImages,
-  queries,
-  selectedUrl,
-  onSelect,
-  onNotify,
+  articleImages, queries, selectedUrl, headline, idea, onSelect, onBusy, onDelete,
 }: ImagePickerProps) {
-  const [tab, setTab] = useState<Tab>("article");
+  const [tab, setTab] = useState<Tab>(articleImages.length ? "article" : "generate");
   const [query, setQuery] = useState(queries[0] ?? "");
-  const [searchResults, setSearchResults] = useState<ImageCandidate[]>([]);
-  const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState<ImageCandidate[]>([]);
   const [library, setLibrary] = useState<ImageCandidate[]>([]);
-  const [libraryLoaded, setLibraryLoaded] = useState(false);
-  const [savingUrl, setSavingUrl] = useState<string | null>(null);
-  const [keywordDraft, setKeywordDraft] = useState("");
-  // Web results routinely include hosts that block hotlinking; drop the dead
-  // ones rather than leaving empty tiles in the grid.
-  const [brokenUrls, setBrokenUrls] = useState<Set<string>>(new Set());
+  const [savingUrl, setSavingUrl] = useState("");
+  const [keywords, setKeywords] = useState("");
+  const [customPrompt, setCustomPrompt] = useState<string>();
+  const [pending, setPending] = useState<Action>();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [broken, setBroken] = useState<Set<string>>(new Set());
+  const request = useRef<AbortController | null>(null);
+  const locked = pending === "generate" || pending === "save" || pending === "delete";
 
-  const runSearch = useCallback(
-    async (term: string) => {
-      const trimmed = term.trim();
-      if (!trimmed) return;
-      setTab("search");
-      setSearching(true);
-      try {
-        const res = await fetch(`/api/images/search?q=${encodeURIComponent(trimmed)}`);
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Image search failed.");
-        setSearchResults(data.results ?? []);
-        if (!data.results?.length) onNotify(`No images found for "${trimmed}".`, "error");
-      } catch (error) {
-        onNotify(error instanceof Error ? error.message : "Image search failed.", "error");
-      } finally {
-        setSearching(false);
-      }
-    },
-    [onNotify],
-  );
+  // Preserve user edits when they switch tabs, or continue writing during generation.
+  const prompt = customPrompt ?? [
+    headline.trim() && `Editorial illustration for “${headline.trim()}”.`,
+    idea.trim(),
+  ].filter(Boolean).join(" ").slice(0, 2000);
 
-  const loadLibrary = useCallback(async () => {
+  useEffect(() => () => request.current?.abort(), []);
+
+  function stop() {
+    request.current?.abort();
+    request.current = null;
+    setPending(undefined);
+    onBusy(false);
+  }
+
+  // Starting another search, changing tabs or closing discards late results.
+  async function run(action: Action, url: string, options: RequestInit = {}) {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(action);
+    onBusy(action === "generate" || action === "save" || action === "delete");
+    setError("");
+    setNotice("");
+    const timeout = AbortSignal.timeout(action === "generate" ? 300000 : 30000);
+
     try {
-      const res = await fetch("/api/library");
-      const data = await res.json();
-      setLibrary(data.results ?? []);
-    } catch {
-      onNotify("Could not load the image library.", "error");
-    } finally {
-      setLibraryLoaded(true);
-    }
-  }, [onNotify]);
-
-  useEffect(() => {
-    if (tab === "library" && !libraryLoaded) void loadLibrary();
-  }, [tab, libraryLoaded, loadLibrary]);
-
-  const saveToLibrary = async (url: string) => {
-    const keywords = keywordDraft.trim();
-    if (!keywords) {
-      onNotify("Add at least one keyword so the image can be found again.", "error");
-      return;
-    }
-    try {
-      const res = await fetch("/api/library", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, keywords: keywords.split(","), alt: keywords }),
+      const res = await fetch(url, {
+        ...options,
+        signal: AbortSignal.any([controller.signal, timeout]),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save image.");
-      onNotify("Saved to library.", "success");
-      setSavingUrl(null);
-      setKeywordDraft("");
-      setLibraryLoaded(false);
-      if (tab === "library") void loadLibrary();
-    } catch (error) {
-      onNotify(error instanceof Error ? error.message : "Failed to save image.", "error");
+      const data = await res.json().catch(() => null);
+      if (controller.signal.aborted) return;
+      if (!res.ok || !data) throw new Error(data?.error || "No response from the image service. Try again.");
+
+      if (action === "generate") {
+        if (!data.image?.url) throw new Error("No image was returned. Try another prompt.");
+        onSelect(data.image.url, data.image);
+        setNotice("Saved the generated image to your library.");
+      } else if (action === "save") {
+        setSavingUrl("");
+        setNotice("Saved in the image library.");
+      } else if (action === "delete") {
+        const id = url.split("/").pop()!;
+        setLibrary((prev) => prev.filter((item) => item.libraryId !== id));
+        onDelete(id);
+        setNotice("Removed from the library.");
+      } else {
+        if (!Array.isArray(data.results)) throw new Error("Could not read the image list. Try again.");
+        if (action === "search") {
+          setResults(data.results);
+          if (!data.results.length) setNotice("No matching images. Try different keywords.");
+        } else {
+          setLibrary(data.results);
+          if (!data.results.length) setNotice("Your library is empty. Bookmark or generate an image to save it here.");
+        }
+      }
+    } catch (reason) {
+      if (controller.signal.aborted) return;
+      setError(timeout.aborted
+        ? "The request timed out. Try again or choose another image source."
+        : reason instanceof TypeError ? "Cannot reach the image service. Check the connection and try again."
+        : reason instanceof Error ? reason.message : "Could not load images. Please retry.");
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setPending(undefined);
+        onBusy(false);
+      }
     }
-  };
+  }
 
-  const deleteFromLibrary = async (libraryId: string) => {
-    try {
-      const res = await fetch(`/api/library/${libraryId}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed to remove image.");
-      setLibrary((prev) => prev.filter((c) => c.libraryId !== libraryId));
-      onNotify("Removed from library.", "success");
-    } catch (error) {
-      onNotify(error instanceof Error ? error.message : "Failed to remove image.", "error");
-    }
-  };
+  function switchTab(next: Tab) {
+    stop();
+    setTab(next);
+    setError("");
+    setNotice("");
+    setSavingUrl("");
+    if (next === "library") void run("library", "/api/library");
+  }
 
-  const pool = tab === "article" ? articleImages : tab === "search" ? searchResults : library;
-  const shown = pool.filter((c) => !brokenUrls.has(c.url));
+  function search(term: string) {
+    if (!term.trim()) return;
+    setQuery(term);
+    setResults([]);
+    setSavingUrl("");
+    void run("search", "/api/images/search?q=" + encodeURIComponent(term.trim()));
+  }
 
-  const grid = (
-    <div className="grid grid-cols-2 gap-2">
-      {shown.map((candidate) => {
-        const isSelected = candidate.url === selectedUrl;
-        return (
-          <div key={candidate.url} className="relative group">
-            <button
-              type="button"
-              onClick={() => onSelect(candidate.url)}
-              title={candidate.alt || candidate.url}
-              className={`block w-full overflow-hidden rounded-lg border transition-all ${
-                isSelected
-                  ? "border-blue-500 ring-2 ring-blue-500"
-                  : "border-zinc-200 dark:border-zinc-700 hover:ring-2 hover:ring-blue-400"
-              }`}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={loadableUrl(candidate.url)}
-                alt={candidate.alt || "Image option"}
-                loading="lazy"
-                onError={() =>
-                  setBrokenUrls((prev) => new Set(prev).add(candidate.url))
-                }
-                // White, not themed: transparent logos would vanish on dark, and
-                // the newsletter background is white anyway.
-                className="w-full h-24 object-contain bg-white"
-              />
-            </button>
-
-            {candidate.width ? (
-              <span className="absolute bottom-1 left-1 text-[10px] px-1 rounded bg-black/60 text-white pointer-events-none">
-                {candidate.width}
-                {candidate.height ? `×${candidate.height}` : "w"}
-              </span>
-            ) : null}
-
-            {candidate.libraryId ? (
-              <button
-                type="button"
-                onClick={() => deleteFromLibrary(candidate.libraryId!)}
-                title="Remove from library"
-                className="absolute top-1 right-1 p-1 rounded bg-black/60 text-white opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600"
-              >
-                <Trash2 size={12} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setSavingUrl(candidate.url);
-                  setKeywordDraft([...queries].slice(0, 3).join(", "));
-                }}
-                title="Save to library for reuse"
-                className="absolute top-1 right-1 p-1 rounded bg-black/60 text-white opacity-0 group-hover:opacity-100 transition-opacity hover:bg-blue-600"
-              >
-                <BookmarkPlus size={12} />
-              </button>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
+  const pool = tab === "article" ? articleImages : tab === "search" ? results : tab === "library" ? library : [];
+  const shown = pool.filter((c) => !broken.has(c.url));
+  const idle = !pending && !notice && !error;
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
-        {TABS.map((t) => (
+      <div role="group" aria-label="Image source" className="flex p-1 gap-0.5 rounded-lg bg-[#eeefe9]">
+        {(Object.keys(TABS) as Tab[]).map((id) => (
           <button
-            key={t.id}
+            key={id}
             type="button"
-            onClick={() => setTab(t.id)}
-            className={`flex-1 text-xs py-1.5 rounded-md font-medium transition-colors ${
-              tab === t.id
-                ? "bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-sm"
-                : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+            disabled={locked}
+            aria-pressed={tab === id}
+            onClick={() => switchTab(id)}
+            className={`grow flex items-center justify-center gap-1 px-1 py-2 text-xs font-medium rounded-md transition-colors ${
+              tab === id ? "bg-white text-[var(--green)] shadow-sm" : "text-[var(--quiet)] hover:text-[var(--ink)]"
             }`}
           >
-            {t.label}
-            {t.id === "article" && articleImages.length ? ` (${articleImages.length})` : ""}
+            {id === "generate" && <Sparkles size={13} />}
+            {TABS[id]}
+            {id === "article" && articleImages.length > 0 && ` (${articleImages.length})`}
           </button>
         ))}
       </div>
 
+      {tab === "generate" && (
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          if (!prompt.trim() || pending) return;
+          void run("generate", "/api/images/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ prompt: prompt.trim() }),
+          });
+        }}>
+          <div className="flex items-center justify-between">
+            <label htmlFor="image-prompt">Image prompt</label>
+            {customPrompt !== undefined && (
+              <button type="button" className={styles.link} disabled={locked} onClick={() => setCustomPrompt(undefined)}>
+                Reset to story
+              </button>
+            )}
+          </div>
+          <textarea
+            id="image-prompt"
+            rows={4}
+            maxLength={2000}
+            value={prompt}
+            disabled={locked}
+            onChange={(event) => setCustomPrompt(event.target.value)}
+            placeholder="Describe the subject, setting and style of your image."
+          />
+          <div className="mt-3 flex gap-2 justify-between items-center flex-wrap">
+            <span className={styles.hint} role="status">{pending === "generate" ? "Generating with ChatGPT…" : "ChatGPT via Codex"}</span>
+            {pending === "generate" ? (
+              <button type="button" className={styles.button} onClick={stop}>
+                <Loader2 className="animate-spin" size={14} /> Stop
+              </button>
+            ) : (
+              <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={!prompt.trim()}>
+                <Sparkles size={14} /> Generate image
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+
       {tab === "search" && (
-        <div className="flex flex-col gap-2">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void runSearch(query);
-            }}
-            className="flex gap-1"
-          >
+        <>
+          <form onSubmit={(event) => { event.preventDefault(); search(query); }} className="flex gap-2">
             <input
+              aria-label="Search the web for images"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search the web for images…"
-              className="flex-1 px-3 py-1.5 text-sm rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800"
+              placeholder="Search for images…"
+              disabled={locked}
             />
-            <button
-              type="submit"
-              disabled={searching}
-              className="px-3 py-1.5 rounded-md bg-blue-600 text-white disabled:opacity-50"
-            >
-              {searching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+            <button type="submit" aria-label="Search images" disabled={!query.trim() || locked} className={`${styles.button} ${styles.primary}`}>
+              {pending === "search" ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
             </button>
           </form>
-          {queries.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {queries.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => {
-                    setQuery(q);
-                    void runSearch(q);
-                  }}
-                  className="text-[11px] px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:border-blue-400 text-zinc-700 dark:text-zinc-300"
-                >
+          {!!queries.length && (
+            <div className="flex gap-1 flex-wrap">
+              {[...new Set(queries)].map((q) => (
+                <button key={q} type="button" disabled={locked} onClick={() => search(q)}
+                  className="text-xs px-2 py-1 bg-[var(--sage)] rounded-md text-[var(--green)] hover:underline">
                   {q}
                 </button>
               ))}
             </div>
           )}
-        </div>
+        </>
       )}
 
       {savingUrl && (
-        <div className="p-2 rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 flex flex-col gap-2">
-          <label className="text-[11px] font-medium text-blue-900 dark:text-blue-200">
-            Keywords for reuse (comma separated)
-          </label>
-          <input
-            value={keywordDraft}
-            onChange={(e) => setKeywordDraft(e.target.value)}
-            placeholder="nvidia, logo"
-            autoFocus
-            className="px-2 py-1 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800"
-          />
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setSavingUrl(null);
-                setKeywordDraft("");
-              }}
-              className="flex-1 text-xs py-1 rounded bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => void saveToLibrary(savingUrl)}
-              className="flex-1 text-xs py-1 rounded bg-blue-600 text-white hover:bg-blue-700"
-            >
-              Save
+        <form
+          className="flex flex-col gap-1 rounded-lg bg-[var(--sage)] p-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (pending || !keywords.trim()) return;
+            void run("save", "/api/library", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ url: savingUrl, keywords: keywords.split(","), alt: keywords }),
+            });
+          }}
+        >
+          <label htmlFor="library-keywords">Keywords, separated by commas</label>
+          <input id="library-keywords" value={keywords} onChange={(event) => setKeywords(event.target.value)}
+            placeholder="NVIDIA, logo" autoFocus required disabled={locked} />
+          <div className="flex gap-2 mt-1 justify-end">
+            <button type="button" onClick={() => setSavingUrl("")} disabled={locked} className={styles.link}>Cancel</button>
+            <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={locked || !keywords.trim()}>
+              {pending === "save" ? "Saving…" : "Save to library"}
             </button>
           </div>
+        </form>
+      )}
+
+      {error && (
+        <div role="alert" className="text-sm break-words bg-red-50 text-red-800 rounded-md p-3">
+          {error}
+          {tab === "library" && <button type="button" className={styles.link} onClick={() => switchTab("library")}>Retry</button>}
+        </div>
+      )}
+      {notice && <p role="status" className="text-sm text-[var(--green)]">{notice}</p>}
+      {pending === "library" && <p role="status" className={styles.hint}>Loading library…</p>}
+      {idle && tab === "article" && !pool.length && (
+        <p className={styles.hint}>No images found in this story. Search the web, upload a file or generate an illustration.</p>
+      )}
+
+      {pool.length > shown.length && (
+        <div className={styles.hint}>
+          Some images could not load.
+          <button type="button" className={styles.link} onClick={() => setBroken(new Set())}>Retry</button>
         </div>
       )}
 
-      {shown.length > 0 ? (
-        grid
-      ) : (
-        <p className="text-xs text-zinc-500 text-center py-6">
-          {tab === "article"
-            ? "No images were found on the article page."
-            : tab === "search"
-              ? searching
-                ? "Searching…"
-                : "Search for images by keyword."
-              : libraryLoaded
-                ? "The library is empty. Hover an image and use the bookmark icon to save it."
-                : "Loading…"}
-        </p>
-      )}
+      <div className="grid grid-cols-2 gap-3">
+        {shown.map((candidate, i) => {
+          const selected = candidate.url === selectedUrl;
+          const name = candidate.alt || `Image ${i + 1}`;
+          const { libraryId } = candidate;
+          return (
+            <div key={candidate.url} className="relative">
+              <button type="button" className={`block w-full overflow-hidden rounded-lg border bg-white ${
+                selected ? "border-[var(--green)] ring-2 ring-[var(--green)]" : "border-[var(--line)] hover:border-[var(--green)]"
+              }`} title={name} onClick={() => onSelect(candidate.url)} aria-pressed={selected} disabled={locked}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={loadableUrl(candidate.url)}
+                  alt={name}
+                  loading="lazy"
+                  onError={() => setBroken((prev) => new Set(prev).add(candidate.url))}
+                  className="w-full h-24 object-contain"
+                />
+                {selected && <Check size={18} className="absolute top-1 left-1 p-0.5 rounded bg-[var(--green)] text-white" />}
+                {candidate.width && (
+                  <span className="absolute bottom-1 left-1 text-[10px] px-1 rounded bg-black/60 text-white">
+                    {candidate.width}{candidate.height ? `×${candidate.height}` : "w"}
+                  </span>
+                )}
+              </button>
+              {!libraryId && (
+                <button type="button" disabled={locked}
+                  onClick={() => { setSavingUrl(candidate.url); setKeywords(queries.slice(0, 3).join(", ")); setNotice(""); setError(""); }}
+                  title="Save to library" aria-label={`Save ${name} to library`}
+                  className="absolute top-1 right-1 p-2 rounded bg-black/60 text-white hover:bg-[var(--green)]">
+                  <BookmarkPlus size={14} />
+                </button>
+              )}
+              {libraryId && tab === "library" && !selected && (
+                <button type="button" disabled={locked}
+                  onClick={() => {
+                    if (window.confirm("Delete this image from the library? Other stories using it will lose the image.")) {
+                      void run("delete", `/api/library/${libraryId}`, { method: "DELETE" });
+                    }
+                  }}
+                  title="Remove from library" aria-label={`Remove ${name} from library`}
+                  className="absolute top-1 right-1 p-2 rounded bg-black/60 text-white hover:bg-red-700">
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -1,0 +1,4 @@
+# Ship the editor without repository administration or unrelated web content.
+/.github/ export-ignore
+/.claude/ export-ignore
+/confluence.html export-ignore

@@ -2,7 +2,7 @@
  * Client-safe model list. Kept separate from lib/gemini.ts so the UI can render
  * the picker without pulling the Gemini SDK into the browser bundle.
  *
- * Verified present on this account via the v1beta models endpoint.
+ * Availability depends on the configured Gemini account.
  */
 export const MODELS = [
   { id: "gemini-3.6-flash", label: "gemini-3.6-flash (default)" },

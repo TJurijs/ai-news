@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ai-news": {
+      "command": "node",
+      "args": ["scripts/mcp.mjs"]
+    }
+  }
+}

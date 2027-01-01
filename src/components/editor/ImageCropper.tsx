@@ -3,13 +3,14 @@
 import React, { useRef, useState } from "react";
 import ReactCrop, {
   centerCrop,
+  convertToPixelCrop,
   makeAspectCrop,
   type Crop,
-  type PixelCrop,
 } from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
 import { Check, Crop as CropIcon, Monitor, RectangleHorizontal, Square } from "lucide-react";
 import getCroppedImg from "@/utils/cropImage";
+import styles from "./editor.module.css";
 
 const ASPECT_RATIOS = [
   { label: "16:9", value: 16 / 9, icon: Monitor },
@@ -24,7 +25,7 @@ function centerAspectCrop(width: number, height: number, aspect: number) {
 
 /** Remote images must go through the proxy to keep the canvas readable. */
 export function loadableUrl(url: string): string {
-  if (url.startsWith("data:") || url.startsWith("/api/")) return url;
+  if (url.startsWith("data:image/") || url.startsWith("/api/library/")) return url;
   return `/api/proxy-image?url=${encodeURIComponent(url)}`;
 }
 
@@ -37,7 +38,6 @@ interface ImageCropperProps {
 
 export function ImageCropper({ imageUrl, onApply, onCancel, onError }: ImageCropperProps) {
   const [crop, setCrop] = useState<Crop>();
-  const [completedCrop, setCompletedCrop] = useState<PixelCrop>();
   const [aspect, setAspect] = useState<number | undefined>(16 / 9);
   const [busy, setBusy] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -57,21 +57,14 @@ export function ImageCropper({ imageUrl, onApply, onCancel, onError }: ImageCrop
 
   const apply = async () => {
     const image = imgRef.current;
-    if (!image || !completedCrop?.width || !completedCrop?.height) {
+    if (!image || !crop?.width || !crop?.height) {
       onError("Drag a selection on the image first.");
       return;
     }
     setBusy(true);
     try {
-      // react-image-crop reports display pixels; scale to the natural size.
-      const scaleX = image.naturalWidth / image.width;
-      const scaleY = image.naturalHeight / image.height;
-      const cropped = await getCroppedImg(src, {
-        x: completedCrop.x * scaleX,
-        y: completedCrop.y * scaleY,
-        width: completedCrop.width * scaleX,
-        height: completedCrop.height * scaleY,
-      });
+      // The percentage selection stays valid through a resize or aspect change.
+      const cropped = await getCroppedImg(src, convertToPixelCrop(crop, image.naturalWidth, image.naturalHeight));
       if (cropped) onApply(cropped);
       else onError("Cropping produced no image.");
     } catch (error) {
@@ -87,7 +80,7 @@ export function ImageCropper({ imageUrl, onApply, onCancel, onError }: ImageCrop
         <ReactCrop
           crop={crop}
           onChange={(_, percentCrop) => setCrop(percentCrop)}
-          onComplete={setCompletedCrop}
+          disabled={busy}
           aspect={aspect}
           className="max-h-64"
         >
@@ -108,21 +101,23 @@ export function ImageCropper({ imageUrl, onApply, onCancel, onError }: ImageCrop
         </ReactCrop>
       </div>
 
-      <div className="flex justify-center gap-2 py-1">
+      <div className="flex flex-wrap justify-center gap-2 py-1">
         {ASPECT_RATIOS.map((ratio) => (
           <button
             key={ratio.label}
             type="button"
+            disabled={busy}
+            aria-pressed={aspect === ratio.value}
             onClick={() => handleAspectChange(ratio.value)}
             className={`p-1.5 rounded-md text-xs flex items-center gap-1 transition-colors ${
               aspect === ratio.value
-                ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 ring-1 ring-blue-500"
-                : "bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700"
+                ? "bg-[var(--sage)] text-[var(--green)] ring-1 ring-[var(--green)]"
+                : "bg-white text-[var(--quiet)] hover:bg-[var(--sage)]"
             }`}
             title={ratio.label}
           >
             <ratio.icon size={14} />
-            <span className="hidden sm:inline">{ratio.label}</span>
+            <span>{ratio.label}</span>
           </button>
         ))}
       </div>
@@ -130,19 +125,20 @@ export function ImageCropper({ imageUrl, onApply, onCancel, onError }: ImageCrop
       <div className="flex justify-between gap-2 mt-1">
         <button
           type="button"
+          disabled={busy}
           onClick={onCancel}
-          className="flex-1 px-3 py-1.5 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-xs rounded-md font-medium shadow-sm hover:bg-zinc-50 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700"
+          className={`${styles.button} flex-1`}
         >
-          Cancel
+          Cancel crop
         </button>
         <button
           type="button"
           onClick={apply}
-          disabled={busy}
-          className="flex-1 px-3 py-1.5 bg-blue-600 text-white text-xs rounded-md font-medium shadow-sm hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-1"
+          disabled={busy || !crop?.width || !crop?.height}
+          className={`${styles.button} ${styles.primary} flex-1`}
         >
           <Check size={12} />
-          {busy ? "Applying…" : "Apply"}
+          {busy ? "Applying…" : "Apply crop"}
         </button>
       </div>
     </div>

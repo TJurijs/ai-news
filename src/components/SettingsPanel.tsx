@@ -1,180 +1,95 @@
 "use client";
-
-import React, { useState } from "react";
-import { Loader2, Save, X } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { Loader2, X } from "lucide-react";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import { MODELS } from "@/lib/models";
-import type { NewsletterConfig } from "@/types";
+import { parseRecipient } from "@/lib/email/recipients";
+import type { NewsletterConfig, ProviderStatus } from "@/types";
 
-const INPUT_CLASS =
-  "w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-sm text-zinc-900 dark:text-zinc-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent";
-
-interface SettingsPanelProps {
+interface Props {
   config: NewsletterConfig;
+  status?: ProviderStatus;
   onSaved: (config: NewsletterConfig) => void;
   onClose: () => void;
   onNotify: (message: string, kind: "success" | "error") => void;
 }
 
-export function SettingsPanel({ config, onSaved, onClose, onNotify }: SettingsPanelProps) {
+export function SettingsPanel({ config, status, onSaved, onClose, onNotify }: Props) {
   const [to, setTo] = useState(config.to.join(", "));
   const [cc, setCc] = useState(config.cc.join(", "));
-  const [subjectTemplate, setSubjectTemplate] = useState(config.subjectTemplate);
-  const [model, setModel] = useState(config.model);
-  const [autoPaste, setAutoPaste] = useState(config.autoPaste);
-  const [emailWidth, setEmailWidth] = useState(config.emailWidth);
+  const [values, setValues] = useState(config);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const modal = useRef<HTMLDialogElement>(null);
   useScrollLock();
-
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    const dialog = modal.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
     setSaving(true);
+    setError("");
     try {
+      if ([to, cc].some(v => v.split(/[,;\n]/).some(s => s.trim() && !parseRecipient(s)))) {
+        throw new Error("Check each email address. Separate recipients with commas.");
+      }
       const res = await fetch("/api/config", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to, cc, subjectTemplate, model, autoPaste, emailWidth }),
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...values, to, cc }), signal: AbortSignal.timeout(15000),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save settings.");
-      onSaved(data as NewsletterConfig);
+      if (!res.ok) throw new Error("Unable to save settings. Check the local app and try again.");
+      onSaved(await res.json());
       onNotify("Settings saved.", "success");
       onClose();
-    } catch (error) {
-      onNotify(error instanceof Error ? error.message : "Failed to save settings.", "error");
-    } finally {
-      setSaving(false);
-    }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save settings.");
+    } finally { setSaving(false); }
   };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-      <form
-        onSubmit={save}
-        className="bg-white dark:bg-zinc-900 rounded-xl shadow-2xl w-full max-w-lg p-6 border border-zinc-200 dark:border-zinc-800 max-h-[90vh] overflow-y-auto"
-      >
-        <div className="flex justify-between items-center mb-5">
-          <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">Settings</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"
-          >
-            <X size={22} />
-          </button>
+  return <dialog className="settings panel" aria-labelledby="settings-heading" ref={modal}
+    onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}>
+    <div className="flex items-center justify-between"><h2 id="settings-heading">Settings</h2>
+      <button className="icon-btn" aria-label="Close settings" disabled={saving} onClick={onClose}><X/></button></div>
+    <form onSubmit={save}>
+      <fieldset disabled={saving}>
+        <legend>Writing &amp; subjects</legend>
+        <div className="segmented">
+          {(["codex", "gemini"] as const).map(provider => <button key={provider} type="button" aria-pressed={values.provider === provider}
+            onClick={() => setValues({ ...values, provider })}>{provider === "codex" ? "ChatGPT" : "Gemini"}</button>)}
         </div>
-
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-              Send to
-            </label>
-            <input
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              placeholder="team@example.com, lead@example.com"
-              className={INPUT_CLASS}
-            />
-            <p className="text-xs text-zinc-500 mt-1">Comma separated. Prefills the Outlook draft.</p>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-              Cc
-            </label>
-            <input
-              value={cc}
-              onChange={(e) => setCc(e.target.value)}
-              placeholder="optional"
-              className={INPUT_CLASS}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-              Subject template
-            </label>
-            <input
-              value={subjectTemplate}
-              onChange={(e) => setSubjectTemplate(e.target.value)}
-              className={INPUT_CLASS}
-            />
-            <p className="text-xs text-zinc-500 mt-1">
-              <code>{"{date}"}</code> and <code>{"{count}"}</code> are replaced when the draft opens.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                Model
-              </label>
-              <select
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                className={INPUT_CLASS}
-              >
-                {MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                Email width (px)
-              </label>
-              <input
-                type="number"
-                min={320}
-                max={1200}
-                value={emailWidth}
-                onChange={(e) => setEmailWidth(Number(e.target.value))}
-                className={INPUT_CLASS}
-              />
-            </div>
-          </div>
-
-          <label className="flex items-start gap-3 p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={autoPaste}
-              onChange={(e) => setAutoPaste(e.target.checked)}
-              className="mt-0.5"
-            />
-            <span className="text-sm text-zinc-700 dark:text-zinc-300">
-              Insert the body with Cmd+V instead of writing it
-              <span className="block text-xs text-zinc-500 mt-0.5">
-                Leave this off unless you need it. Off, the newsletter is written straight into the
-                draft using the Outlook permission you already granted. On, it is pasted from the
-                clipboard — which embeds images the most reliably for recipients, but also needs
-                Automation for System Events and Accessibility, and the cursor has to already be in
-                the message body. The clipboard is filled either way, so you can always press
-                Cmd+V yourself.
-              </span>
-            </span>
-          </label>
+        {values.provider === "codex" ? <p>Uses your ChatGPT sign-in and the default Codex model. Your plan’s usage limits apply.</p>
+          : <label className="field">Gemini model
+            <select value={values.model} onChange={event => setValues({ ...values, model: event.target.value })}>
+              {MODELS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+          </label>}
+        <p>Images always use ChatGPT. You choose when to generate one in the story editor.</p>
+        <div className="connections">
+          <span><i className={status?.codex ? "indicator" : "indicator idle"}/>{status?.codex ? "ChatGPT signed in" : "Sign in with codex login"}</span>
+          {values.provider === "gemini" && <span><i className={status?.gemini ? "indicator" : "indicator offline"}/>{status?.gemini ? "Gemini key configured" : "Add GEMINI_API_KEY to .env"}</span>}
         </div>
-
-        <div className="flex justify-end gap-3 mt-6">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-medium"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 font-medium disabled:opacity-50"
-          >
-            {saving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-            Save
-          </button>
-        </div>
-      </form>
-    </div>
-  );
+      </fieldset>
+      <fieldset disabled={saving}>
+        <legend>Outlook draft</legend>
+        <label className="field">To<input value={to} onChange={event => setTo(event.target.value)} placeholder="Team <team@example.com>"/></label>
+        <label className="field">Cc<input value={cc} onChange={event => setCc(event.target.value)} placeholder="Optional"/></label>
+        <p>The subject uses the weeks since the last edition and up to three highlights. Only headlines and summaries go to the model for this step.</p>
+        <label className="field">Email width (px)
+          <input type="number" required min={320} max={1200} value={values.emailWidth || ""}
+            onChange={e => setValues({ ...values, emailWidth: Number(e.target.value) })}/>
+        </label>
+        <label className="flex gap-2 items-center text-sm">
+          <input type="checkbox" checked={values.autoPaste} onChange={event => setValues({ ...values, autoPaste: event.target.checked })}/>
+          Paste with Cmd+V instead of writing to the draft
+        </label>
+        {values.autoPaste && <p>Requires macOS Accessibility and Automation permissions. Focus the message body before pasting.</p>}
+      </fieldset>
+      {error && <div role="alert" className="notice problem">{error}</div>}
+      <div className="flex justify-end gap-2">
+        <button disabled={saving} type="button" className="btn secondary" onClick={onClose}>Cancel</button>
+        <button disabled={saving} className="btn primary" type="submit">{saving && <Loader2 className="animate-spin"/>}Save settings</button>
+      </div>
+    </form>
+  </dialog>;
 }

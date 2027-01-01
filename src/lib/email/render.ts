@@ -1,3 +1,4 @@
+import { articleSources, sourceLabel } from "../sources";
 import type { Article } from "@/types";
 
 function escapeHtml(value: string): string {
@@ -31,7 +32,9 @@ export function renderNewsletterHtml(articles: Article[], options: RenderOptions
     .map((article) => {
       const headline = escapeHtml(article.headline);
       const summary = escapeHtml(article.summary);
-      const href = safeImageSrc(article.sourceUrl) ? escapeHtml(article.sourceUrl!) : null;
+      const sources = articleSources(article);
+      const href = sources[0] ? escapeHtml(sources[0]) : null;
+      const sourcesHtml = sources.length ? `<p style="margin: 10px 0 0; font-size: 12px; line-height: 1.5;">Sources: ${sources.map((url) => `<a href="${escapeHtml(url)}" style="color: #2563eb;">${escapeHtml(sourceLabel(url))}</a>`).join(" &middot; ")}</p>` : "";
       const src = safeImageSrc(article.imageUrl);
 
       const titleHtml = href
@@ -39,21 +42,22 @@ export function renderNewsletterHtml(articles: Article[], options: RenderOptions
         : `<span style="color: #2563eb;">${headline}</span>`;
 
       const imageHtml = src
-        ? `<table width="100%" border="0" cellpadding="0" cellspacing="0">
+        ? `<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="table-layout: fixed;">
               <tr>
                 <td style="padding-bottom: 15px;">
-                  <img src="${escapeHtml(src)}" alt="${headline}" width="${width}" style="width: ${width}px; max-width: ${width}px; height: auto; display: block; border-radius: 8px;" />
+                  <img src="${escapeHtml(src)}" alt="${headline}" width="${width}" style="width: ${width}px; max-width: 100%; height: auto; display: block; border-radius: 8px;" />
                 </td>
               </tr>
             </table>`
         : "";
 
       return `<tr>
-          <td style="padding-bottom: 30px;">
+          <td style="padding-bottom: 30px; overflow-wrap: anywhere;">
             <h2 style="margin-top: 0; margin-bottom: 10px; font-size: 18px; line-height: 1.4;">${titleHtml}</h2>
             ${imageHtml}
             <p style="margin: 0; color: #374151; line-height: 1.6; font-size: 14px;">${summary}</p>
-            <table width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-top: 20px;">
+            ${sourcesHtml}
+            <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-top: 20px;">
               <tr><td style="border-top: 1px solid #e5e7eb;"></td></tr>
             </table>
           </td>
@@ -62,12 +66,13 @@ export function renderNewsletterHtml(articles: Article[], options: RenderOptions
     .join("\n");
 
   return `<!DOCTYPE html>
-<html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="margin: 0; padding: 0;">
-<table width="100%" border="0" cellpadding="0" cellspacing="0" style="font-family: Arial, sans-serif;">
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="table-layout: fixed; font-family: Arial, sans-serif;">
   <tr>
     <td align="center">
-      <table width="${width}" border="0" cellpadding="0" cellspacing="0" style="width: ${width}px; max-width: ${width}px; text-align: left;">
+      <table role="presentation" width="${width}" border="0" cellpadding="0" cellspacing="0" style="width: ${width}px; max-width: 100%; table-layout: fixed; text-align: left;">
 ${rows}
       </table>
     </td>
@@ -79,6 +84,6 @@ ${rows}
 
 export function renderNewsletterText(articles: Article[]): string {
   return articles
-    .map((a) => [a.headline, a.summary, a.sourceUrl].filter(Boolean).join("\n"))
+    .map((a) => [a.headline, a.summary, ...articleSources(a)].filter(Boolean).join("\n"))
     .join("\n\n");
 }

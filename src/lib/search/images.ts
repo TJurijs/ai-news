@@ -17,7 +17,7 @@ async function getVqd(query: string): Promise<string> {
 
   const res = await fetch(
     `https://duckduckgo.com/?q=${encodeURIComponent(query)}&iax=images&ia=images`,
-    { headers: { "User-Agent": UA, Accept: "text/html" } },
+    { headers: { "User-Agent": UA, Accept: "text/html" }, signal: AbortSignal.timeout(10000) },
   );
   if (!res.ok) throw new Error(`Image search unavailable (token request returned ${res.status}).`);
 
@@ -47,6 +47,7 @@ export async function searchImages(query: string, limit = 24): Promise<ImageCand
     `&vqd=${encodeURIComponent(vqd)}&f=,,,&p=1`;
 
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(10000),
     headers: { "User-Agent": UA, Accept: "application/json", Referer: "https://duckduckgo.com/" },
   });
   if (!res.ok) {

@@ -1,36 +1,54 @@
 {
   "name": "ai-newsletter-generator",
-  "version": "0.1.0",
-  "description": "An AI-powered newsletter generator that curates, summarizes, and illustrates news articles.",
-  "private": false,
+  "version": "0.2.0",
+  "description": "A local newsletter editor for collecting sources, illustrating stories and preparing email drafts from the browser, CLI or MCP.",
+  "private": true,
   "license": "MIT",
   "author": "Jurijs Tolokoncevs",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H localhost",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -H localhost",
+    "news": "node scripts/news.mjs",
+    "mcp": "node scripts/mcp.mjs",
+    "test:agents": "node --test tests/agents.mjs",
+    "test": "node --test tests/sources.cjs tests/source-ingestion.cjs tests/agents.mjs",
+    "test:app": "node --test tests/app.mjs",
     "lint": "eslint"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
+    "@modelcontextprotocol/sdk": "^1.32.1",
     "@mozilla/readability": "^0.6.0",
     "jsdom": "^27.2.0",
     "lucide-react": "^0.554.0",
-    "next": "16.0.3",
+    "next": "16.5.3",
     "playwright": "^1.62.1",
-    "react": "19.2.0",
-    "react-dom": "19.2.0",
-    "react-image-crop": "^11.0.10"
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "react-image-crop": "^11.0.10",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
-    "@types/jsdom": "^27.0.0",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.0.3",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TJurijs/ai-news.git"
+  },
+  "homepage": "https://github.com/TJurijs/ai-news#readme",
+  "bugs": {
+    "url": "https://github.com/TJurijs/ai-news/issues"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
   }
 }
