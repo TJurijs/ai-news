@@ -31,7 +31,9 @@ src/lib/
   edition.ts              Shared edition schema, revision checks and storage.
   fetch/browser.ts        Playwright Chromium singleton.
   fetch/consent.ts        Consent-wall dismissal.
-  fetch/extract.ts        Orchestrates fetch -> Readability -> validation. Entry: fetchArticle().
+  fetch/extract.ts        Coordinates navigation, access checks and extraction in fetchArticle().
+  fetch/candidates.ts     Collects candidate HTML and page metadata in the browser.
+  fetch/parse.ts          Parses candidates with Readability and ranks them against the headline.
   fetch/images.ts         In-page image harvest and ranking.
   search/images.ts        DuckDuckGo image search.
   library/store.ts        Disk-backed image store.
@@ -59,9 +61,9 @@ requires.
 
 **Extraction is validated, not trusted.** The original version fed whatever came back into the
 model, and Jina Reader returned HTTP 200 with cookie-consent text as the body — producing
-confident summaries of a consent policy. `fetch/extract.ts` now tries several candidate bodies
-(explicit content selectors, densest-text container, whole document), scores each by keyword
-overlap with the real headline, and rejects results that are too short, look like consent
+confident summaries of a consent policy. `fetch/candidates.ts` collects several candidate bodies
+(explicit content selectors, densest-text container, whole document). `fetch/parse.ts` scores
+each by keyword overlap with the real headline and rejects results that are too short, look like consent
 boilerplate, look paywalled, or don't match the headline. When changing extraction, keep the
 validation: a clear error beats a plausible wrong answer.
 

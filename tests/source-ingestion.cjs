@@ -109,6 +109,31 @@ test("human verification, subscription and consent text are never summarized", a
   assert.equal(calls.length, before);
 });
 
+const { selectArticle } = load("@/lib/fetch/parse");
+const headline = "Robots repair lunar bridges";
+const storyUrl = "https://example.com/story";
+const paragraph = "<p>Robots repair lunar bridges using compact reusable instruments. The team published its findings.</p>";
+const unrelated = "<p>The lake was unusually calm on a warm summer evening. Ducks gathered near the water.</p>";
+
+test("headline matches outrank longer unrelated stories, with length breaking ties", () => {
+  const scoped = { strategy: "scoped", html: paragraph.repeat(6) };
+  const densest = { strategy: "densest", html: paragraph.repeat(8) };
+  const full = { strategy: "full", html: `<html><body>${unrelated.repeat(20)}</body></html>` };
+  for (const choices of [[full, scoped, densest], [densest, scoped, full]]) {
+    const selected = selectArticle(choices, headline, storyUrl);
+    assert.equal(selected.strategy, "densest");
+    assert.equal(selected.overlap, 1);
+    assert.doesNotMatch(selected.text, /Ducks/);
+  }
+});
+
+test("article selection distinguishes thin pages, wrong stories and subscription prompts", () => {
+  const select = (html) => selectArticle([{ strategy: "scoped", html }], headline, storyUrl);
+  assert.throws(() => select(paragraph), { code: "UNREADABLE", status: 422 });
+  assert.throws(() => select(unrelated.repeat(8)), { code: "MISMATCH", status: 422 });
+  assert.throws(() => select(unrelated.repeat(8) + "<p>Subscribe to continue</p>"), { code: "PAYWALL" });
+});
+
 test("non-public destinations are denied, including mapped and encoded IPs", async () => {
   const { publicUrl } = load("@/lib/fetch/network");
   for (const host of ["127.1", "localhost.", "[::1]", "0x7f000001", "169.254.169.254",
